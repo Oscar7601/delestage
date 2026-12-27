@@ -4,8 +4,9 @@ param(
     [string]$NanoHost = "192.168.50.1",
     [string]$BackupRoot = (Join-Path $env:USERPROFILE "Desktop\NanoPi_Backup"),
     [string]$Repository = "Oscar7601/delestage",
-    [string]$SourceRef = "vibe/delestage-securise-fea392",
-    [string[]]$RestartServices = @()
+    [string]$SourceRef = "vibe/delestage-v2-fea392",
+    [string[]]$RestartServices = @(),
+    [switch]$BackupOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -72,6 +73,10 @@ $manifestRows = Get-ChildItem -Path $backupFiles -Recurse -File | ForEach-Object
 }
 $manifestRows | Export-Csv -Path (Join-Path $backupDir "manifest.csv") -NoTypeInformation -Encoding UTF8
 Write-Host "Sauvegarde : $backupDir"
+if ($BackupOnly) {
+    Write-Host "Mode BackupOnly : aucun fichier du NanoPi n'a été modifié."
+    exit 0
+}
 
 Write-Host "3/6 Préparation des fichiers révisés..."
 $sourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path

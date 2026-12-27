@@ -1,6 +1,6 @@
-# Délestage Bonvillars
+# Délestage Bonvillars — version 2
 
-Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Charger Core.
+Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Charger Core. La version logicielle est `2.0.0`.
 
 ## Fichiers
 
@@ -12,6 +12,14 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 - `simu_bonvillars.py` : simulateur Modbus TCP limité à `127.0.0.1`.
 - `Deploy-Delestage.ps1` : sauvegarde Windows, déploiement et vérification syntaxique.
 - `test_delestage.py`, `test_integration.py` : tests unitaires et tests d'intégration.
+- `requirements.txt` : dépendance Python externe verrouillée.
+
+## Dépendances
+
+- Python 3 et `pymodbus==3.8.6`, listés dans `requirements.txt`.
+- `urllib.request` et `http.server` pour HTTP ; la bibliothèque `requests` n'est pas utilisée.
+- PAM via la bibliothèque système `libpam.so.0` pour l'authentification du compte `delestage`.
+- Aucune installation de paquet n'est réalisée automatiquement sur le NanoPi isolé.
 
 ## Limites et règles de commande
 
@@ -29,6 +37,18 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 - Le mode Normal est le mode par défaut. L'autoconsommation est activée par un tag enregistré scanné sur la borne concernée. Le débranchement impose le retour en Normal. Si l'objectif 0 A est impossible même à 6 A monophasé, le retour automatique en Normal est autorisé.
 - Les tags sont stockés dans `/opt/delestage/tags.json`, avec leur dernière utilisation. Les UID courts sont acceptés avec les formes de remplissage go-e ; le fichier et son verrou sont partageables entre le dashboard et le compte `delestage`.
 
+## Hiérarchie des scores d'allocation
+
+- Hors contrainte générale : maximiser la puissance totale, puis minimiser les changements de phase, puis rester proche de la consigne actuelle.
+- Introduction générale contrainte avec deux bornes actives : minimiser d'abord l'écart à la répartition proportionnelle des enveloppes libres des appartements, puis maximiser la puissance et minimiser les changements de phase.
+- Mode mixte Normal/Autoconsommation : maximiser d'abord la puissance de la borne Normal, puis préserver sa phase, puis optimiser la borne en Autoconsommation tout en respectant l'objectif 0 A sur ses phases actives.
+- Deux bornes en Autoconsommation : maximiser le nombre de bornes actives, égaliser les consommations totales des appartements sur la phase la plus contrainte, puis minimiser les changements et maximiser la puissance.
+- Toute candidate qui viole une limite de sécurité est écartée avant ces scores.
+
+## Horloge et performance
+
+Les décisions utilisent un timestamp monotone passé explicitement à `allocate` et aux fonctions de santé. Les timestamps UNIX servent uniquement aux traces et à la dernière utilisation des tags. Le dashboard et le CSV exposent `cycle_duration_s`, `cycle_budget_s` et `cycle_late` pour mesurer le respect du budget de 2 secondes sur le NanoPi.
+
 ## Déploiement depuis Windows PowerShell
 
 Le dépôt GitHub ne nécessite pas l'application GitHub sur le PC. Le script peut télécharger les six fichiers de production depuis la branche, puis sauvegarder le NanoPi avant toute écriture distante.
@@ -43,16 +63,22 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 Pour télécharger et exécuter le script en une seule ligne, sans application GitHub :
 
 ```powershell
-Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Oscar7601/delestage/refs/heads/vibe/delestage-securise-fea392/Deploy-Delestage.ps1" -UseBasicParsing -OutFile "$env:TEMP\Deploy-Delestage.ps1"; & "$env:TEMP\Deploy-Delestage.ps1"
+Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Oscar7601/delestage/refs/heads/vibe/delestage-v2-fea392/Deploy-Delestage.ps1" -UseBasicParsing -OutFile "$env:TEMP\Deploy-Delestage.ps1"; & "$env:TEMP\Deploy-Delestage.ps1"
 ```
 
 Le script utilise par défaut :
 
 - SSH : `delestage@192.168.50.1` ;
 - sauvegarde : `%USERPROFILE%\Desktop\NanoPi_Backup\sauvegarde_AAAAMMJJ_HHMMSS` ;
-- source GitHub : branche `vibe/delestage-securise-fea392`.
+- source GitHub : branche `vibe/delestage-v2-fea392`.
 
 Les mots de passe SSH sont demandés par OpenSSH ; aucun mot de passe n'est enregistré dans le script. La sauvegarde contient `/opt/delestage` et `/dev/shm`, avec `manifest.csv` et l'archive `nano_backup.tar.gz`.
+
+Sans option, le script déploie les fichiers après la sauvegarde. Pour effectuer **uniquement la sauvegarde**, sans modifier les fichiers du NanoPi :
+
+```powershell
+& "$env:USERPROFILE\Downloads\Deploy-Delestage.ps1" -BackupOnly
+```
 
 Aucun service n'est redémarré par défaut. Pour redémarrer uniquement des services dont les noms ont été vérifiés :
 
@@ -84,11 +110,14 @@ Le résultat attendu est `True`. Le dashboard n'enregistre ni ne journalise le m
 
 ## Tests et simulation
 
-Depuis la racine du dépôt, avec Python 3 et `pymodbus` 3.8.6 :
+Depuis la racine du dépôt, dans un environnement de développement Python 3 :
 
 ```bash
-python3 -m unittest -v test_delestage.py test_integration.py
+python3 -m pip install -r requirements.txt
+python3 -m unittest discover -v
 ```
+
+Ne lancez pas cette installation sur le NanoPi isolé ; vérifiez simplement que sa version de `pymodbus` est compatible avec `3.8.6`.
 
 Simulation locale, uniquement sur loopback :
 

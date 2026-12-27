@@ -103,6 +103,22 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(client.registers[299], 6)
         self.assertNotIn(299, [address for address, values in client.writes])
 
+    def test_dashboard_and_trace_expose_version_and_cycle_metrics(self):
+        states = {"A": c.WallboxState("A", car_state=1), "B": c.WallboxState("B", car_state=1)}
+        for state in states.values():
+            state.health.read_ok(now=10.0)
+            state.current_valid = True
+        data = c.Measurements([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], True, True)
+        allocation = c.allocate(states, data, now=10.0)
+        dashboard = app.dashboard_state(states, data, allocation, True, True, 10.0, "TEST", cycle_duration=2.5)
+        self.assertEqual(dashboard["version"], c.VERSION)
+        self.assertEqual(dashboard["cycle_duration_s"], 2.5)
+        self.assertTrue(dashboard["cycle_late"])
+        row = app.trace_row("TEST", data, states, allocation, 10.0, cycle_duration=2.5)
+        self.assertEqual(row["version"], c.VERSION)
+        self.assertEqual(row["cycle_duration_s"], 2.5)
+        self.assertEqual(row["cycle_late"], 1)
+
     def test_registered_tag_activates_auto_without_toggle(self):
         with tempfile.TemporaryDirectory() as directory:
             store = TagStore(os.path.join(directory, "tags.json"))
@@ -118,11 +134,13 @@ class IntegrationTests(unittest.TestCase):
             original = app.http_lrr
             app.http_lrr = lambda ip: (True, 2)
             try:
-                app.process_nfc(state, "127.0.0.1", store, 11.0)
+                app.process_nfc(state, "127.0.0.1", store, 11.0, wall_now=123.0)
                 self.assertEqual(state.mode, c.AUTOCONSOMMATION)
+                self.assertEqual(state.last_tag_scan, 123.0)
                 app.http_lrr = lambda ip: (True, 3)
-                app.process_nfc(state, "127.0.0.1", store, 12.0)
+                app.process_nfc(state, "127.0.0.1", store, 12.0, wall_now=124.0)
                 self.assertEqual(state.mode, c.AUTOCONSOMMATION)
+                self.assertEqual(state.last_tag_scan, 124.0)
             finally:
                 app.http_lrr = original
             self.assertIsNotNone(store.find(serial)["last_used"])
