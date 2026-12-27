@@ -19,6 +19,7 @@ CAR_ABSENT = 1
 CAR_PRESENTS = {2, 3, 4}
 CAR_RAMP = {2, 3}
 AUTO_TOLERANCE_A = 0.05
+VERSION = "2.0.0"
 
 
 class Health:
@@ -114,13 +115,19 @@ class WallboxState:
     def car_present(self):
         return self.car_state in CAR_PRESENTS
 
+    def eligible_at(self, now=None):
+        return self.car_state in CAR_RAMP and self.health.state(now) != OFFLINE
+
+    def ramp_eligible_at(self, now=None):
+        return self.car_state in CAR_RAMP and self.health.state(now) == HEALTHY
+
     @property
     def eligible(self):
-        return self.car_state in CAR_RAMP and self.health.state() != OFFLINE
+        return self.eligible_at()
 
     @property
     def ramp_eligible(self):
-        return self.car_state in CAR_RAMP and self.health.state() == HEALTHY
+        return self.ramp_eligible_at()
 
     @property
     def active_phases(self):
@@ -148,8 +155,8 @@ class WallboxState:
             "health": self.health.as_dict(now),
             "car_state": self.car_state,
             "car_present": self.car_present,
-            "eligible": self.eligible,
-            "ramp_eligible": self.ramp_eligible,
+            "eligible": self.eligible_at(now),
+            "ramp_eligible": self.ramp_eligible_at(now),
             "currents": [round(value, 2) for value in self.currents],
             "current_valid": self.current_valid,
             "mode": self.mode,
@@ -208,15 +215,15 @@ def phase_currents(setpoint, name):
     return result
 
 
-def effective_currents(setpoint, name, states=None):
-    if states is not None and (not states[name].current_valid or states[name].health.state() != HEALTHY):
+def effective_currents(setpoint, name, states=None, now=None):
+    if states is not None and (not states[name].current_valid or states[name].health.state(now) != HEALTHY):
         return states[name].current_estimate()
     return phase_currents(setpoint, name)
 
 
-def within_limits(setpoint_a, setpoint_b, base_a, base_b, base_intro, states=None):
-    currents_a = effective_currents(setpoint_a, "A", states)
-    currents_b = effective_currents(setpoint_b, "B", states)
+def within_limits(setpoint_a, setpoint_b, base_a, base_b, base_intro, states=None, now=None):
+    currents_a = effective_currents(setpoint_a, "A", states, now)
+    currents_b = effective_currents(setpoint_b, "B", states, now)
     for phase in range(3):
         if base_a[phase] + currents_a[phase] > LIMITE_BRANCHE_A + 0.001:
             return False
@@ -227,18 +234,18 @@ def within_limits(setpoint_a, setpoint_b, base_a, base_b, base_intro, states=Non
     return True
 
 
-def max_safe_amp(name, phases, other, base_a, base_b, base_intro, minimum=0, states=None):
+def max_safe_amp(name, phases, other, base_a, base_b, base_intro, minimum=0, states=None, now=None):
     for amp in range(MAX_CHARGE_A, minimum - 1, -1):
         candidate = Setpoint(phases=phases, amp=amp, off=False)
         setpoint_a = candidate if name == "A" else Setpoint(phases=other.phases, amp=other.amp, off=other.off)
         setpoint_b = candidate if name == "B" else Setpoint(phases=other.phases, amp=other.amp, off=other.off)
-        if within_limits(setpoint_a, setpoint_b, base_a, base_b, base_intro, states):
+        if within_limits(setpoint_a, setpoint_b, base_a, base_b, base_intro, states, now):
             return amp
     return 0
 
 
-def next_ramp_turn(states, previous_turn=None):
-    eligible = [name for name in ("A", "B") if states[name].ramp_eligible]
+def next_ramp_turn(states, previous_turn=None, now=None):
+    eligible = [name for name in ("A", "B") if states[name].ramp_eligible_at(now)]
     if not eligible:
         return None
     if len(eligible) == 1:
@@ -295,15 +302,15 @@ def off_setpoint(state):
     return Setpoint(phases=state.setpoint.phases, amp=0, off=True)
 
 
-def predicted_intro(base_intro, setpoint_a, setpoint_b, states=None):
-    currents_a = effective_currents(setpoint_a, "A", states)
-    currents_b = effective_currents(setpoint_b, "B", states)
+def predicted_intro(base_intro, setpoint_a, setpoint_b, states=None, now=None):
+    currents_a = effective_currents(setpoint_a, "A", states, now)
+    currents_b = effective_currents(setpoint_b, "B", states, now)
     return [base_intro[index] + currents_a[index] + currents_b[index] for index in range(3)]
 
 
-def ramp_free_envelope(name, states, base_a, base_b, base_intro, automatic=False):
+def ramp_free_envelope(name, states, base_a, base_b, base_intro, automatic=False, now=None):
     state = states[name]
-    predicted = predicted_intro(base_intro, states["A"].setpoint, states["B"].setpoint, states)
+    predicted = predicted_intro(base_intro, states["A"].setpoint, states["B"].setpoint, states, now)
     phases = [1, 2, 3] if state.setpoint.phases == 3 else [fixed_phase(name)]
     if automatic:
         return max(0.0, min(-predicted[phase - 1] for phase in phases))
@@ -317,8 +324,8 @@ def ramp_free_envelope(name, states, base_a, base_b, base_intro, automatic=False
     return max(0.0, min(values))
 
 
-def candidate_setpoints(state, automatic, selected, free_normal, free_auto, normal_override=False):
-    if not state.car_present or state.health.state() == OFFLINE:
+def candidate_setpoints(state, automatic, selected, free_normal, free_auto, normal_override=False, now=None):
+    if not state.car_present or state.health.state(now) == OFFLINE:
         return [off_setpoint(state)]
     current = state.setpoint
     if state.car_state == 4:
@@ -326,7 +333,7 @@ def candidate_setpoints(state, automatic, selected, free_normal, free_auto, norm
     result = []
     if not automatic or normal_override:
         result.append(off_setpoint(state))
-    healthy = state.health.state() == HEALTHY
+    healthy = state.health.state(now) == HEALTHY
     if current.off:
         if not healthy:
             return result
@@ -356,19 +363,19 @@ def candidate_setpoints(state, automatic, selected, free_normal, free_auto, norm
     return result
 
 
-def candidate_lists(states, base_a, base_b, base_intro, selected, normal_override=False):
+def candidate_lists(states, base_a, base_b, base_intro, selected, normal_override=False, now=None):
     result = {}
     for name in ("A", "B"):
         state = states[name]
-        automatic = state.mode == AUTOCONSOMMATION and state.eligible and not normal_override
-        free_normal = ramp_free_envelope(name, states, base_a, base_b, base_intro, False)
-        free_auto = ramp_free_envelope(name, states, base_a, base_b, base_intro, True)
-        result[name] = candidate_setpoints(state, automatic, selected == name, free_normal, free_auto, normal_override)
+        automatic = state.mode == AUTOCONSOMMATION and state.eligible_at(now) and not normal_override
+        free_normal = ramp_free_envelope(name, states, base_a, base_b, base_intro, False, now)
+        free_auto = ramp_free_envelope(name, states, base_a, base_b, base_intro, True, now)
+        result[name] = candidate_setpoints(state, automatic, selected == name, free_normal, free_auto, normal_override, now)
     return result
 
 
-def auto_objective(setpoint_a, setpoint_b, base_intro, auto_names=("A", "B"), states=None):
-    predicted = predicted_intro(base_intro, setpoint_a, setpoint_b, states)
+def auto_objective(setpoint_a, setpoint_b, base_intro, auto_names=("A", "B"), states=None, now=None):
+    predicted = predicted_intro(base_intro, setpoint_a, setpoint_b, states, now)
     for name in auto_names:
         setpoint = setpoint_a if name == "A" else setpoint_b
         if setpoint.off:
@@ -396,14 +403,14 @@ def make_allocation(states, values, targets, constrained, reason, fallback=None,
     return Allocation(targets, free_a, free_b, free_intro, constrained, reason, fallback or [], ramp_turn)
 
 
-def allocate_normal(states, measurements, selected, normal_override=False):
+def allocate_normal(states, measurements, selected, normal_override=False, now=None):
     values = base_values(states, measurements)
     base_a, base_b, base_intro, free_a, free_b, free_intro = values
-    lists = candidate_lists(states, base_a, base_b, base_intro, selected, normal_override)
+    lists = candidate_lists(states, base_a, base_b, base_intro, selected, normal_override, now)
     pairs = []
     for setpoint_a in lists["A"]:
         for setpoint_b in lists["B"]:
-            if within_limits(setpoint_a, setpoint_b, base_a, base_b, base_intro, states):
+            if within_limits(setpoint_a, setpoint_b, base_a, base_b, base_intro, states, now):
                 pairs.append((setpoint_a, setpoint_b))
     if not pairs:
         targets = {"A": off_setpoint(states["A"]), "B": off_setpoint(states["B"])}
@@ -415,8 +422,8 @@ def allocate_normal(states, measurements, selected, normal_override=False):
         return make_allocation(states, values, targets, True, "bornes non éligibles", ramp_turn=selected)
     off_a = Setpoint(phases=states["A"].setpoint.phases, amp=0, off=True)
     off_b = Setpoint(phases=states["B"].setpoint.phases, amp=0, off=True)
-    max_a = max_safe_amp("A", 3, off_b, base_a, base_b, base_intro, MIN_CHARGE_A, states)
-    max_b = max_safe_amp("B", 3, off_a, base_a, base_b, base_intro, MIN_CHARGE_A, states)
+    max_a = max_safe_amp("A", 3, off_b, base_a, base_b, base_intro, MIN_CHARGE_A, states, now)
+    max_b = max_safe_amp("B", 3, off_a, base_a, base_b, base_intro, MIN_CHARGE_A, states, now)
     constrained = min(free_intro) < max_a + max_b
     if constrained:
         phase_index = min(range(3), key=lambda index: free_intro[index])
@@ -438,11 +445,11 @@ def allocate_normal(states, measurements, selected, normal_override=False):
     return make_allocation(states, values, {"A": setpoint_a, "B": setpoint_b}, constrained, reason, ramp_turn=selected)
 
 
-def allocate_auto_single(name, states, measurements, selected):
+def allocate_auto_single(name, states, measurements, selected, now=None):
     other_name = "B" if name == "A" else "A"
     values = base_values(states, measurements)
     base_a, base_b, base_intro, free_a, free_b, free_intro = values
-    lists = candidate_lists(states, base_a, base_b, base_intro, selected)
+    lists = candidate_lists(states, base_a, base_b, base_intro, selected, now=now)
     other_off = off_setpoint(states[other_name])
     options = []
     for candidate in lists[name]:
@@ -451,9 +458,9 @@ def allocate_auto_single(name, states, measurements, selected):
             continue
         setpoint_a = candidate if name == "A" else other_off
         setpoint_b = candidate if name == "B" else other_off
-        if not within_limits(setpoint_a, setpoint_b, base_a, base_b, base_intro, states):
+        if not within_limits(setpoint_a, setpoint_b, base_a, base_b, base_intro, states, now):
             continue
-        if not waiting and not auto_objective(setpoint_a, setpoint_b, base_intro, (name,), states):
+        if not waiting and not auto_objective(setpoint_a, setpoint_b, base_intro, (name,), states, now):
             continue
         current_phase = int(not states[name].setpoint.off and states[name].setpoint.phases == candidate.phases)
         score = (0 if waiting else 1, current_phase, power(candidate), -switch_count(states[name], candidate))
@@ -469,19 +476,19 @@ def allocate_auto_single(name, states, measurements, selected):
     return make_allocation(states, values, targets, True, reason, ramp_turn=selected)
 
 
-def allocate_mixed(auto_name, states, measurements, selected):
+def allocate_mixed(auto_name, states, measurements, selected, now=None):
     normal_name = "B" if auto_name == "A" else "A"
-    if not states[normal_name].eligible:
-        result = allocate_auto_single(auto_name, states, measurements, selected)
+    if not states[normal_name].eligible_at(now):
+        result = allocate_auto_single(auto_name, states, measurements, selected, now)
         if result is not None:
             return result
-        fallback = allocate_normal(states, measurements, selected, True)
+        fallback = allocate_normal(states, measurements, selected, True, now)
         fallback.fallback = [auto_name]
         fallback.reason += " ; retour Normal autoconsommation"
         return fallback
     values = base_values(states, measurements)
     base_a, base_b, base_intro, free_a, free_b, free_intro = values
-    lists = candidate_lists(states, base_a, base_b, base_intro, selected)
+    lists = candidate_lists(states, base_a, base_b, base_intro, selected, now=now)
     options = []
     for auto_candidate in lists[auto_name]:
         auto_waiting = states[auto_name].setpoint.off and auto_candidate.off and selected != auto_name
@@ -492,9 +499,9 @@ def allocate_mixed(auto_name, states, measurements, selected):
                 continue
             setpoint_a = auto_candidate if auto_name == "A" else normal_candidate
             setpoint_b = auto_candidate if auto_name == "B" else normal_candidate
-            if not within_limits(setpoint_a, setpoint_b, base_a, base_b, base_intro, states):
+            if not within_limits(setpoint_a, setpoint_b, base_a, base_b, base_intro, states, now):
                 continue
-            if not auto_waiting and not auto_objective(setpoint_a, setpoint_b, base_intro, (auto_name,), states):
+            if not auto_waiting and not auto_objective(setpoint_a, setpoint_b, base_intro, (auto_name,), states, now):
                 continue
             normal_power_value = power(normal_candidate)
             normal_switches = switch_count(states[normal_name], normal_candidate)
@@ -502,7 +509,7 @@ def allocate_mixed(auto_name, states, measurements, selected):
             score = (0 if auto_waiting else 1, normal_power_value, -normal_switches, auto_phase, power(auto_candidate), -switch_count(states[auto_name], auto_candidate))
             options.append((score, setpoint_a, setpoint_b))
     if not options:
-        fallback = allocate_normal(states, measurements, selected, True)
+        fallback = allocate_normal(states, measurements, selected, True, now)
         fallback.fallback = [auto_name]
         fallback.reason += " ; retour Normal autoconsommation"
         return fallback
@@ -513,11 +520,11 @@ def allocate_mixed(auto_name, states, measurements, selected):
     return make_allocation(states, values, {"A": setpoint_a, "B": setpoint_b}, True, reason, ramp_turn=selected)
 
 
-def allocate_auto_pair(states, measurements, selected):
+def allocate_auto_pair(states, measurements, selected, now=None):
     values = base_values(states, measurements)
     base_a, base_b, base_intro, free_a, free_b, free_intro = values
-    lists = candidate_lists(states, base_a, base_b, base_intro, selected)
-    predicted_now = predicted_intro(base_intro, states["A"].setpoint, states["B"].setpoint, states)
+    lists = candidate_lists(states, base_a, base_b, base_intro, selected, now=now)
+    predicted_now = predicted_intro(base_intro, states["A"].setpoint, states["B"].setpoint, states, now)
     constrained_phase = max(range(3), key=lambda index: predicted_now[index])
     options = []
     for setpoint_a in lists["A"]:
@@ -528,17 +535,17 @@ def allocate_auto_pair(states, measurements, selected):
             waiting_b = states["B"].setpoint.off and setpoint_b.off and selected != "B"
             if setpoint_b.off and not waiting_b:
                 continue
-            if not within_limits(setpoint_a, setpoint_b, base_a, base_b, base_intro, states):
+            if not within_limits(setpoint_a, setpoint_b, base_a, base_b, base_intro, states, now):
                 continue
             active_names = []
             if not waiting_a:
                 active_names.append("A")
             if not waiting_b:
                 active_names.append("B")
-            if active_names and not auto_objective(setpoint_a, setpoint_b, base_intro, tuple(active_names), states):
+            if active_names and not auto_objective(setpoint_a, setpoint_b, base_intro, tuple(active_names), states, now):
                 continue
-            currents_a = effective_currents(setpoint_a, "A", states)
-            currents_b = effective_currents(setpoint_b, "B", states)
+            currents_a = effective_currents(setpoint_a, "A", states, now)
+            currents_b = effective_currents(setpoint_b, "B", states, now)
             total_a = base_a[constrained_phase] + currents_a[constrained_phase]
             total_b = base_b[constrained_phase] + currents_b[constrained_phase]
             error = abs(total_a - total_b)
@@ -546,7 +553,7 @@ def allocate_auto_pair(states, measurements, selected):
             score = (len(active_names), -round(error, 3), -switches, power(setpoint_a) + power(setpoint_b))
             options.append((score, setpoint_a, setpoint_b))
     if not options:
-        fallback = allocate_normal(states, measurements, selected, True)
+        fallback = allocate_normal(states, measurements, selected, True, now)
         fallback.fallback = ["A", "B"]
         fallback.reason += " ; retour Normal autoconsommation"
         return fallback
@@ -557,15 +564,15 @@ def allocate_auto_pair(states, measurements, selected):
     return make_allocation(states, values, {"A": setpoint_a, "B": setpoint_b}, True, reason, ramp_turn=selected)
 
 
-def allocate(states, measurements, previous_turn=None):
-    selected = next_ramp_turn(states, previous_turn)
+def allocate(states, measurements, previous_turn=None, now=None):
+    selected = next_ramp_turn(states, previous_turn, now)
     if not measurements.intro_valid or not measurements.ctrl_valid:
         values = base_values(states, measurements)
         targets = {"A": off_setpoint(states["A"]), "B": off_setpoint(states["B"])}
         return make_allocation(states, values, targets, True, "mesure critique indisponible", ramp_turn=selected)
-    automatic = [name for name in ("A", "B") if states[name].mode == AUTOCONSOMMATION and states[name].eligible]
+    automatic = [name for name in ("A", "B") if states[name].mode == AUTOCONSOMMATION and states[name].eligible_at(now)]
     if len(automatic) == 2:
-        return allocate_auto_pair(states, measurements, selected)
+        return allocate_auto_pair(states, measurements, selected, now)
     if len(automatic) == 1:
-        return allocate_mixed(automatic[0], states, measurements, selected)
-    return allocate_normal(states, measurements, selected, True)
+        return allocate_mixed(automatic[0], states, measurements, selected, now)
+    return allocate_normal(states, measurements, selected, True, now)

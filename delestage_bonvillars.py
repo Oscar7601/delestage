@@ -22,6 +22,7 @@ from delestage_core import (
     MIN_CHARGE_A,
     NORMAL,
     OFFLINE,
+    VERSION,
     Allocation,
     Measurements,
     Setpoint,
@@ -67,14 +68,14 @@ TRACE_COURANTE = os.path.join(TRACE_DIR, "trace_courante.csv")
 STATE_FILE = os.environ.get("DELESTAGE_STATE", "/dev/shm/etat_temps_reel.json")
 TAGS_FILE = os.environ.get("DELESTAGE_TAGS", "/opt/delestage/tags.json")
 TRACE_HEADER = [
-    "ts_iso", "mode", "intro_l1", "intro_l2", "intro_l3",
+    "ts_iso", "version", "mode", "intro_l1", "intro_l2", "intro_l3",
     "appt_a_l1", "appt_a_l2", "appt_a_l3", "appt_b_l1", "appt_b_l2", "appt_b_l3",
     "health_se", "health_ctrl", "health_a", "health_b",
     "car_a", "car_b", "current_a_l1", "current_a_l2", "current_a_l3",
     "current_b_l1", "current_b_l2", "current_b_l3",
     "set_a_ph", "set_a_amp", "set_a_off", "set_b_ph", "set_b_amp", "set_b_off",
     "target_a_ph", "target_a_amp", "target_a_off", "target_b_ph", "target_b_amp", "target_b_off",
-    "ramp_turn", "constrained", "reason", "fallback", "tag_a", "tag_b",
+    "ramp_turn", "cycle_duration_s", "cycle_late", "constrained", "reason", "fallback", "tag_a", "tag_b",
 ]
 
 DASH_LOGS = collections.deque(maxlen=300)
@@ -308,7 +309,7 @@ def http_lrr(ip):
         return False, None
 
 
-def process_nfc(state, ip, tag_store, now):
+def process_nfc(state, ip, tag_store, now, wall_now=None):
     http_ok, lrr = http_lrr(ip)
     if http_ok:
         state.actual["lrr"] = lrr
@@ -334,7 +335,7 @@ def process_nfc(state, ip, tag_store, now):
         logging.info("Tag NFC non enregistré ignoré sur borne %s", state.name)
         return
     state.last_tag = rfid
-    state.last_tag_scan = time.time()
+    state.last_tag_scan = time.time() if wall_now is None else wall_now
     tag_store.touch(rfid, state.last_tag_scan)
     if not state.car_present:
         logging.info("Tag %s sur borne %s ignoré : aucune voiture connectée", rfid, state.name)
@@ -428,10 +429,14 @@ def coherent_measurements(measurements, states):
     return True
 
 
-def dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mode_label, health_se=None, health_ctrl=None):
+def dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mode_label, health_se=None, health_ctrl=None, cycle_duration=None):
     wallboxes = [states[name].as_dict(now) for name in ("A", "B")]
     return {
+        "version": VERSION,
         "mode": mode_label,
+        "cycle_duration_s": round(cycle_duration, 3) if cycle_duration is not None else None,
+        "cycle_budget_s": BOUCLE_S,
+        "cycle_late": bool(cycle_duration is not None and cycle_duration > BOUCLE_S),
         "intro_l1": round(measurements.intro[0], 2),
         "intro_l2": round(measurements.intro[1], 2),
         "intro_l3": round(measurements.intro[2], 2),
@@ -462,10 +467,13 @@ def dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mo
     }
 
 
-def trace_row(mode_label, measurements, states, allocation, now, health_se=None, health_ctrl=None):
+def trace_row(mode_label, measurements, states, allocation, now, health_se=None, health_ctrl=None, cycle_duration=None):
     row = {
         "ts_iso": datetime.fromtimestamp(time.time()).isoformat(timespec="seconds"),
+        "version": VERSION,
         "mode": mode_label,
+        "cycle_duration_s": round(cycle_duration, 3) if cycle_duration is not None else "",
+        "cycle_late": int(cycle_duration is not None and cycle_duration > BOUCLE_S),
         "ramp_turn": allocation.ramp_turn or "",
         "constrained": int(allocation.constrained),
         "reason": allocation.reason,
@@ -499,7 +507,7 @@ def trace_row(mode_label, measurements, states, allocation, now, health_se=None,
 
 def main():
     mode_label = "MODE SIMULATION" if MODE_SIMU else "ACTIF"
-    logging.info("Démarrage du délestage [%s]", mode_label)
+    logging.info("Démarrage du délestage [%s] version %s", mode_label, VERSION)
     try:
         os.makedirs(TRACE_DIR, exist_ok=True)
         trace = TraceWriter(TRACE_COURANTE)
@@ -547,7 +555,7 @@ def main():
                 ctrl_ok = False
             critical_ok = measurements.intro_valid and measurements.ctrl_valid
             try:
-                allocation = allocate(states, measurements, previous_turn)
+                allocation = allocate(states, measurements, previous_turn, now=now)
             except Exception as exc:
                 logging.exception("Erreur interne d'allocation, passage Off : %s", exc)
                 allocation = Allocation(
@@ -581,7 +589,7 @@ def main():
                     if not states[name].current_valid:
                         continue
                     try:
-                        process_nfc(states[name], ip, tag_store, now)
+                        process_nfc(states[name], ip, tag_store, now, time.time())
                     except Exception as exc:
                         logging.warning("Traitement NFC borne %s impossible : %s", name, exc)
             if not critical_ok and not wallboxes_read:
@@ -589,17 +597,22 @@ def main():
                     read_wallbox(clients[name], states[name], time.monotonic())
             if allocation.ramp_turn is not None:
                 previous_turn = allocation.ramp_turn
+            cycle_duration = time.monotonic() - now
             try:
-                atomic_json(STATE_FILE, dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mode_label, health_se, health_ctrl))
+                atomic_json(STATE_FILE, dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mode_label, health_se, health_ctrl, cycle_duration))
             except Exception as exc:
                 logging.warning("Publication dashboard impossible : %s", exc)
             if trace is not None:
                 try:
-                    trace.write(trace_row(mode_label, measurements, states, allocation, now, health_se, health_ctrl))
+                    trace.write(trace_row(mode_label, measurements, states, allocation, now, health_se, health_ctrl, cycle_duration))
                 except Exception as exc:
                     logging.warning("Écriture de trace impossible : %s", exc)
             sd_notify("WATCHDOG=1")
-            time.sleep(BOUCLE_S)
+            elapsed = time.monotonic() - now
+            if elapsed > BOUCLE_S:
+                logging.warning("Cycle de contrôle long : %.2f s pour un budget de %.1f s", elapsed, BOUCLE_S)
+            delay = BOUCLE_S - elapsed
+            time.sleep(delay if delay > 0.05 else 0.05)
     except KeyboardInterrupt:
         logging.info("Arrêt demandé")
     finally:

@@ -72,6 +72,13 @@ class RampTests(unittest.TestCase):
         states = {"A": healthy_state("A", car=1), "B": healthy_state("B", car=1)}
         self.assertIsNone(c.next_ramp_turn(states))
 
+    def test_decision_clock_is_explicit(self):
+        states = {"A": healthy_state("A"), "B": healthy_state("B")}
+        for state in states.values():
+            state.health.read_ok(now=100.0)
+        self.assertEqual(c.next_ramp_turn(states, now=101.0), "A")
+        self.assertIsNone(c.next_ramp_turn(states, now=107.0))
+
     def test_inactive_wallbox_does_not_consume_allocation_turn(self):
         states = {
             "A": healthy_state("A", car=1, amp=0),
