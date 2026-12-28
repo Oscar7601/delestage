@@ -68,10 +68,16 @@ class TagStore:
                         })
                     except (KeyError, TypeError, ValueError):
                         continue
+                try:
+                    read_count = max(0, int(item.get("read_count", len(history))))
+                except (TypeError, ValueError):
+                    read_count = len(history)
+                read_count = max(read_count, len(history))
                 tags.append({
                     "serial": serial,
                     "label": str(item.get("label", ""))[:80],
                     "last_used": item.get("last_used"),
+                    "read_count": read_count,
                     "aliases": sorted(aliases),
                     "history": history[-100:],
                 })
@@ -153,6 +159,7 @@ class TagStore:
                 "serial": canonical,
                 "label": str(label)[:80],
                 "last_used": None,
+                "read_count": 0,
                 "aliases": sorted(candidates - {canonical}),
             }
             data["tags"].append(item)
@@ -192,6 +199,7 @@ class TagStore:
                     if wallbox is not None:
                         item.setdefault("history", []).append({"wallbox": str(wallbox)[:1], "at": when})
                         item["history"] = item["history"][-100:]
+                        item["read_count"] = int(item.get("read_count", 0)) + 1
                     self._write_unlocked(data)
                     return item
             return None

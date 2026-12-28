@@ -27,14 +27,14 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 
 ## Vue d'ensemble, jauges et traces
 
-- Les photos Go-e Core et leurs 24 LED sont affichées dès le chargement, avec la photo à droite et des informations agrandies à gauche. Chaque carte indique le statut (Hors-ligne, OFF, En attente, En charge Normal ou Autoconsommation), le mode monophasé/triphasé, les courants L1/L2/L3 mesurés et la consigne par phase de l'automate.
-- Les cartes de jauges ne s'étirent plus à la hauteur de la rangée et leurs valeurs sont placées immédiatement à droite des jauges, avec des espacements verticaux réduits.
+- Les photos Go-e Core et leurs 24 LED sont affichées dès le chargement, avec une photo agrandie à droite et des informations alignées en haut à gauche. Chaque carte indique le statut (Hors-ligne, OFF, En attente, En charge Normal ou Autoconsommation), le mode monophasé/triphasé, les courants L1/L2/L3 mesurés et la consigne par phase de l'automate.
+- La première rangée a des cartes de hauteur égale et des libellés courts pour les phases en monophasé. Sur grand écran, les deux bornes et le bloc Journaux et traces occupent la deuxième rangée. Les valeurs des jauges restent à droite avec des espacements verticaux réduits.
 - L'onglet **Santé** regroupe la température du NanoPi (SoC) et l'état de connexion de l'onduleur SolarEdge, du Go-E Controller et des bornes Go-E Appt A/B, y compris lorsque le contrôleur est inactif.
 - Les lignes du bloc **Contrôle** et le badge global sont masqués lorsque aucune décision ou mesure n'est disponible, afin d'éviter des affichages `--` sans signification.
 - L'introduction générale utilise une échelle de 0 à 63 A avec des graduations tous les 10 A, une cible logicielle de 48 A et une limite physique de 50 A.
 - Chaque phase des appartements A et B utilise une échelle de 0 à 35 A avec des graduations tous les 5 A, une cible de 25 A et une limite de 32 A. La valeur de chaque phase est affichée à droite de sa jauge.
 - Les journaux sont regroupés sous la vue générale, dans **Journaux et traces**.
-- L'onglet **Tags NFC** sépare la gestion des tags de l'**historique des scans NFC**. L'historique peut être filtré par date, tag ou libellé et trié par date, tag ou libellé.
+- L'onglet **Tags NFC** utilise une colonne de gestion d'un tiers et un historique de deux tiers sur grand écran. Le tableau des tags affiche Serial NFC, Libellé, Nombre de lectures et Dernière lecture ; le bouton Enregistrer reste désactivé tant que le serial et le mot de passe ne sont pas valides. L'historique peut être filtré par date, tag ou libellé et trié par date, tag ou libellé.
 - **Aperçu CSV — 60 dernières lignes** appelle `/api/trace_tail` : il montre l'en-tête et les 60 dernières lignes de la trace courante, sans les archives.
 - **Télécharger la trace complète CSV** appelle `/api/trace.csv` : il télécharge la trace courante et les archives CSV compressées. Les deux fonctions sont donc complémentaires et restent disponibles avec des libellés distincts.
 
@@ -52,7 +52,7 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 - Une panne de l'onduleur ou du Controller impose la consigne Off aux deux bornes. Une borne injoignable n'est jamais comptée comme consommant 0 A ; son estimation conservative est conservée pour protéger l'autre borne.
 - `HEALTHY` indique des lectures et écritures récentes sans erreur. `DEGRADED` signale une erreur de lecture ou d'écriture et interdit la montée en charge, tout en permettant une réduction de sécurité. `OFFLINE` signale une borne dont les lectures sont perdues ou périmées ; aucune commande n'est envoyée tant qu'elle reste dans cet état. Les erreurs d'écriture restent `DEGRADED` afin de permettre la resynchronisation.
 - Le mode Normal est le mode par défaut. L'autoconsommation est activée par un tag enregistré scanné sur la borne concernée. Le débranchement impose le retour en Normal. Si l'objectif 0 A est impossible même à 6 A monophasé, le retour automatique en Normal est autorisé.
-- Les tags sont stockés dans `/opt/delestage/tags.json`, avec leur dernière utilisation. Les UID courts sont acceptés avec les formes de remplissage go-e ; le fichier et son verrou sont partageables entre le dashboard et le compte `delestage`.
+- Les tags sont stockés dans `/opt/delestage/tags.json`, avec leur dernière utilisation et leur nombre total de lectures, même lorsque l'historique détaillé est limité aux 100 derniers scans. Les UID courts sont acceptés avec les formes de remplissage go-e ; le fichier et son verrou sont partageables entre le dashboard et le compte `delestage`.
 
 ## Hiérarchie des scores d'allocation
 

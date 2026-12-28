@@ -150,10 +150,23 @@ class TagHistoryTests(unittest.TestCase):
             store.touch(serial, 124.0, wallbox="B")
             reloaded = TagStore(path).all()[0]
             self.assertEqual(reloaded["last_used"], 124.0)
+            self.assertEqual(reloaded["read_count"], 2)
             self.assertEqual(
                 reloaded["history"],
                 [{"wallbox": "A", "at": 123.0}, {"wallbox": "B", "at": 124.0}],
             )
+
+    def test_read_count_survives_history_trimming(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "tags.json")
+            store = TagStore(path)
+            serial = "000000000000b1269277"
+            store.add(serial)
+            for index in range(101):
+                store.touch(serial, float(index), wallbox="A")
+            reloaded = TagStore(path).all()[0]
+            self.assertEqual(reloaded["read_count"], 101)
+            self.assertEqual(len(reloaded["history"]), 100)
 
 
 if __name__ == "__main__":
