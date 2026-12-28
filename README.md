@@ -43,7 +43,7 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 - Introduction générale : 48 A maximum par phase en consigne logicielle ; fusibles physiques 50 A.
 - Chaque appartement : 25 A maximum par phase.
 - Chaque borne : 16 A maximum, en monophasé comme en triphasé.
-- Borne A en monophasé : toujours L2. Borne B en monophasé : toujours L3.
+- Borne A en monophasé : toujours L2. Borne B en monophasé : toujours L3. Borne Keba en monophasé : toujours L1.
 - Montée en charge toutes les 2 secondes : 25 % de l'enveloppe libre, avec un incrément d'au moins 1 A ; en dessous de 1 A, pas de hausse.
 - Une borne en veille ou sans voiture ne consomme pas de tour de montée. Si une seule borne est éligible, elle utilise chaque tour ; si les deux sont éligibles, elles alternent.
 - Les mesures de l'appartement du Controller incluent la borne. Le moteur soustrait donc l'estimation de la borne avant de calculer l'enveloppe de l'appartement.
