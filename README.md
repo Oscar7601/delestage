@@ -14,6 +14,7 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 - `goe_core.png` : photo utilisée par le dashboard et incorporée dans le pack généré.
 - `simu_bonvillars.py` : simulateur Modbus TCP limité à `127.0.0.1`.
 - `Deploy-Delestage.ps1` : sauvegarde Windows, déploiement et vérification syntaxique.
+- `Test-Delestage-Dashboard.ps1` : utilitaire Windows de test limité du dashboard sur le NanoPi, sans démarrer ni redémarrer `delestage.service`.
 - `test_delestage.py`, `test_integration.py`, `test_dashboard.py`, `test_simulation_pack.py` : tests unitaires, HTTP et d'intégration.
 - `requirements.txt` : dépendance Python externe verrouillée.
 
@@ -100,6 +101,30 @@ Pour utiliser la branche `main` après fusion de la pull request :
 ```powershell
 & "$env:USERPROFILE\Downloads\Deploy-Delestage.ps1" -SourceRef main
 ```
+
+## Test limité du dashboard sur le NanoPi
+
+Télécharger `Test-Delestage-Dashboard.ps1` depuis la page **Files changed** de la PR #3 et l'enregistrer dans `Downloads`. Le script télécharge lui-même `Deploy-Delestage.ps1` depuis la même branche, effectue la sauvegarde, déploie les fichiers et lance uniquement le dashboard sur le port `8080`. Il refuse de continuer si `delestage.service` ou un processus `delestage_bonvillars.py` est actif.
+
+Exécuter le script complet depuis PowerShell :
+
+```powershell
+& "$env:USERPROFILE\Downloads\Test-Delestage-Dashboard.ps1" -Action Start
+```
+
+Le script demande les mots de passe SSH lorsque OpenSSH les demande. Il ne passe aucune liste de services à redémarrer. Une fois le test terminé, ouvrir :
+
+```text
+http://192.168.50.1:8080/
+```
+
+Pour arrêter uniquement le dashboard de test, sans toucher à `delestage.service` :
+
+```powershell
+& "$env:USERPROFILE\Downloads\Test-Delestage-Dashboard.ps1" -Action Stop
+```
+
+Les tags et la session de simulation de ce test utilisent des fichiers séparés dans `/tmp`. Le dashboard lit l'état et les traces existants sans les modifier. Ce test ne met pas en route la simulation réelle et ne valide pas PAM ; ces validations restent nécessaires avant tout usage sur les vraies bornes.
 
 ## Vérification PAM des tags
 
