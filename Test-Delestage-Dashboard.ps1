@@ -12,6 +12,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+    $PSNativeCommandUseErrorActionPreference = $false
+}
 
 if ($NanoUser -notmatch '^[A-Za-z0-9_.-]+$') {
     throw "Nom d'utilisateur SSH invalide."
@@ -35,9 +38,9 @@ function Invoke-RemoteScript {
         [string[]]$Arguments
     )
     $command = "bash -s -- $($Arguments -join ' ')"
-    $output = $Script | & ssh "${NanoUser}@${NanoHost}" $command 2>&1
+    $output = $Script | & ssh "${NanoUser}@${NanoHost}" $command
     if ($LASTEXITCODE -ne 0) {
-        throw "Échec de la commande distante : $output"
+        throw "Échec de la commande distante (code $LASTEXITCODE) : $output"
     }
     return $output
 }
@@ -51,29 +54,30 @@ port="$1"
 pid_file="/tmp/delestage_dashboard_test_${port}.pid"
 if [ ! -f "$pid_file" ]; then
     echo "Aucun dashboard de test à arrêter sur ce port."
-    exit 0
-fi
-pid="$(cat "$pid_file")"
-case "$pid" in
-    ''|*[!0-9]*)
-        echo "Fichier PID invalide ; aucun processus arrêté." >&2
-        exit 2
-        ;;
-esac
-if kill -0 "$pid" 2>/dev/null; then
-    cmdline="$(tr '\000' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
-    case "$cmdline" in
-        *dashboard_web.py*)
-            kill "$pid" || exit 4
-            ;;
-        *)
-            echo "Le PID ne correspond pas au dashboard de test ; aucun processus arrêté." >&2
-            exit 3
+else
+    pid="$(cat "$pid_file")"
+    case "$pid" in
+        ''|*[!0-9]*)
+            echo "Fichier PID invalide ; aucun processus arrêté." >&2
+            exit 2
             ;;
     esac
+    if kill -0 "$pid" 2>/dev/null; then
+        cmdline="$(tr '\000' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+        case "$cmdline" in
+            *dashboard_web.py*)
+                kill "$pid" || exit 4
+                ;;
+            *)
+                echo "Le PID ne correspond pas au dashboard de test ; aucun processus arrêté." >&2
+                exit 3
+                ;;
+        esac
+    fi
+    rm -f "$pid_file"
+    echo "Dashboard de test arrêté. delestage.service n'a pas été touché."
 fi
-rm -f "$pid_file"
-echo "Dashboard de test arrêté. delestage.service n'a pas été touché."
+:
 '@
     Invoke-RemoteScript -Script $stopScript -Arguments @($DashboardPort)
     return
@@ -99,13 +103,13 @@ if [ -f "$pid_file" ]; then
     fi
     rm -f "$pid_file"
 fi
-exit 0
+:
 '@
 
-$preflightOutput = $preflightScript | & ssh "${NanoUser}@${NanoHost}" "bash -s -- $DashboardPort" 2>&1
+$preflightOutput = $preflightScript | & ssh "${NanoUser}@${NanoHost}" "bash -s -- $DashboardPort"
 $preflightCode = $LASTEXITCODE
 if ($preflightCode -ne 0) {
-    throw "Précontrôle refusé : $preflightOutput"
+    throw "Précontrôle refusé (code $preflightCode) : $preflightOutput"
 }
 
 $stamp = Get-Date -Format "yyyyMMdd_HHmmss"
