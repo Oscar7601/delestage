@@ -1,281 +1,182 @@
 #!/usr/bin/env python3
-import json
 import glob
-import os, gzip, glob
+import gzip
+import json
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-TRACE_DIR = "/dev/shm"
-TRACE_COURANTE = "/dev/shm/trace_courante.csv"
+import pam_auth
+from tag_store import TagStore
 
-HTML = r"""<!DOCTYPE html><html lang="fr"><head><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%23f59e0b' d='M36 4L12 36h18l-4 24 26-34H34z'/%3E%3C/svg%3E"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+TRACE_DIR = os.environ.get("DELESTAGE_TRACE_DIR", "/dev/shm")
+TRACE_COURANTE = os.path.join(TRACE_DIR, "trace_courante.csv")
+STATE_FILE = os.environ.get("DELESTAGE_STATE", "/dev/shm/etat_temps_reel.json")
+TAGS_FILE = os.environ.get("DELESTAGE_TAGS", "/opt/delestage/tags.json")
+TAG_STORE = TagStore(TAGS_FILE)
+HOST = os.environ.get("DELESTAGE_DASHBOARD_HOST", "192.168.50.1")
+PORT = int(os.environ.get("DELESTAGE_DASHBOARD_PORT", "80"))
+
+HTML = r"""<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Délestage Bonvillars</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}
-.top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #334155;padding-bottom:12px;margin-bottom:16px;flex-wrap:wrap;gap:8px}
-.badge{background:#1e293b;padding:4px 10px;border-radius:12px;font-size:13px;border:1px solid #334155}
-.ok{color:#4ade80;border-color:#166534}.err{color:#f87171;border-color:#991b1b}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:16px}
-.card{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:14px;margin-bottom:14px}
-.card h3{margin:0 0 10px 0;font-size:15px;color:#94a3b8;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
-.val{font-size:22px;font-weight:700;margin-bottom:8px}
-.bar-bg{position:relative;background:#0f172a;height:8px;border-radius:4px;overflow:hidden;margin:4px 0 8px 0}.mk{position:absolute;top:0;bottom:0;width:2px;pointer-events:none}.scale-note{font-size:11px;color:#94a3b8;margin-top:2px}
-.bar{height:100%;background:#38bdf8;transition:width .3s}
-.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font-family:monospace;font-size:12px;height:210px;overflow-y:auto;white-space:pre-wrap}
-.actions{display:flex;gap:8px;flex-wrap:wrap}
-.btn{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;text-decoration:none}
-.btn:hover{border-color:#38bdf8;color:#38bdf8}
+body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}h1{font-size:20px}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tabs{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}.tab,button,.btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 11px;cursor:pointer;text-decoration:none}.tab.active{border-color:#38bdf8;color:#38bdf8}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.card{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:13px}.card h2,.card h3{font-size:14px;color:#94a3b8;margin:0 0 9px}.big{font-size:21px;font-weight:700}.badge{display:inline-block;border:1px solid #475569;border-radius:12px;padding:3px 8px;font-size:12px}.ok{color:#4ade80;border-color:#166534}.warn{color:#fbbf24;border-color:#92400e}.err{color:#f87171;border-color:#991b1b}.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font:12px monospace;height:430px;overflow:auto;white-space:pre-wrap}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px;border-bottom:1px solid #334155;vertical-align:top}input{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:5px;padding:7px;margin:3px 0;max-width:100%}label{display:block;font-size:12px;color:#94a3b8;margin-top:7px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.note{font-size:12px;color:#94a3b8;line-height:1.5}pre{white-space:pre-wrap;font:12px monospace}.danger{color:#f87171}
 </style></head><body>
-<div class="top"><div><strong>⚡ Délestage Dynamique — Bonvillars</strong> <span id="mode" class="badge">...</span></div>
-</div>
-<div class="grid">
-<div style="display:flex;flex-direction:column;gap:14px;height:100%"><div class="card" style="flex:1"><h3>INTRO GÉNÉRALE (0–63 A)</h3><div id="intro" class="val">-- / -- / -- A</div>
-<div>L1: <span id="il1">0</span>A<div class="bar-bg"><div id="bl1" class="bar"></div><div class="mk" style="left:76.19%;background:#f59e0b" title="Cible automate 48 A"></div><div class="mk" style="left:79.37%;background:#ef4444" title="Fusibles 50 A"></div></div></div>
-<div>L2: <span id="il2">0</span>A<div class="bar-bg"><div id="bl2" class="bar"></div><div class="mk" style="left:76.19%;background:#f59e0b" title="Cible automate 48 A"></div><div class="mk" style="left:79.37%;background:#ef4444" title="Fusibles 50 A"></div></div></div>
-<div>L3: <span id="il3">0</span>A<div class="bar-bg"><div id="bl3" class="bar"></div><div class="mk" style="left:76.19%;background:#f59e0b" title="Cible automate 48 A"></div><div class="mk" style="left:79.37%;background:#ef4444" title="Fusibles 50 A"></div></div></div><div class="scale-note">Cible automate : <span style="color:#f59e0b">48 A</span> · Fusibles : <span style="color:#ef4444">50 A</span> · Échelle : 63 A</div></div><div class="card" style="display:flex;flex-direction:column;justify-content:center;gap:8px"><h3 style="margin-bottom:2px">STATUTS DE CONNEXION</h3><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start"><span id="s_se" class="badge">Onduleur SolarEdge</span><span id="s_ctrl" class="badge">go-e Controller</span></div></div><div class="card" style="display:flex;flex-direction:column;justify-content:center;gap:6px"><h3 style="margin-bottom:2px">TEMPÉRATURE R2S PLUS</h3><div id="r2s_temps" style="font:600 12px monospace;color:#94a3b8">Lecture...</div></div></div>
-<div class="card"><h3>APPT A (0–32 A)</h3><div id="appta" class="val">-- / -- / -- A</div>
-<div>L1: <span id="al1">0</span>A<div class="bar-bg"><div id="bal1" class="bar"></div><div class="mk" style="left:78.13%;background:#f59e0b" title="Cible automate 25 A"></div></div></div>
-<div>L2: <span id="al2">0</span>A<div class="bar-bg"><div id="bal2" class="bar"></div><div class="mk" style="left:78.13%;background:#f59e0b" title="Cible automate 25 A"></div></div></div>
-<div>L3: <span id="al3">0</span>A<div class="bar-bg"><div id="bal3" class="bar"></div><div class="mk" style="left:78.13%;background:#f59e0b" title="Cible automate 25 A"></div></div></div><div class="scale-note">Cible automate : <span style="color:#f59e0b">25 A</span> · Disjoncteur : 32 A</div><div style="text-align:center;margin-top:12px;padding-top:10px;border-top:1px solid #334155"><svg id="goe_a" width="140" height="174" viewBox="0 0 165 205"></svg><div id="goe_a_txt" style="font:700 12px monospace;margin-top:2px">0.00 kW | 0.0 A/ph | 3P</div><div style="font-size:11px;color:#94a3b8">Consigne : <span id="ca">--</span></div><div style="margin-top:6px"><span id="s_a" class="badge">Borne go-e A</span></div><span id="ra" style="display:none"></span></div></div>
-<div class="card"><h3>APPT B (0–32 A + Keba)</h3><div id="apptb" class="val">-- / -- / -- A</div>
-<div>L1: <span id="bl1b">0</span>A<div class="bar-bg"><div id="bbl1" class="bar"></div><div class="mk" style="left:78.13%;background:#f59e0b" title="Cible automate 25 A"></div></div></div>
-<div>L2: <span id="bl2b">0</span>A<div class="bar-bg"><div id="bbl2" class="bar"></div><div class="mk" style="left:78.13%;background:#f59e0b" title="Cible automate 25 A"></div></div></div>
-<div>L3: <span id="bl3b">0</span>A<div class="bar-bg"><div id="bbl3" class="bar"></div><div class="mk" style="left:78.13%;background:#f59e0b" title="Cible automate 25 A"></div></div></div><div class="scale-note">Cible automate : <span style="color:#f59e0b">25 A</span> · Disjoncteur : 32 A</div><div style="text-align:center;margin-top:12px;padding-top:10px;border-top:1px solid #334155"><svg id="goe_b" width="140" height="174" viewBox="0 0 165 205"></svg><div id="goe_b_txt" style="font:700 12px monospace;margin-top:2px">0.00 kW | 0.0 A/ph | 3P</div><div style="font-size:11px;color:#94a3b8">Consigne : <span id="cb">--</span></div><div style="margin-top:6px"><span id="s_b" class="badge">Borne go-e B</span></div><span id="rb" style="display:none"></span></div></div>
-
-</div>
-<div class="card">
-<h3><span>JOURNAL TEMPS RÉEL &amp; TRACE AUDIT (72 H RAM)</span>
-<span class="actions">
-<button type="button" class="btn" onclick="copierLogs()">Copier le journal</button>
-<button type="button" class="btn" onclick="chargerApercuTrace()">Aperçu 60 dernières lignes CSV</button>
-<a class="btn" href="/api/trace.csv" download="trace_bonvillars.csv">Télécharger CSV (72 h)</a>
-</span></h3>
-<div id="logs" class="logs">En attente...</div>
-<pre id="trace_preview" class="logs" style="display:none;margin-top:10px;height:180px"></pre>
-</div>
+<div class="top"><h1>⚡ Délestage dynamique — Bonvillars</h1><span id="mode" class="badge">Connexion...</span></div>
+<div class="tabs"><button class="tab active" onclick="showTab('overview',this)">Vue d'ensemble</button><button class="tab" onclick="showTab('health',this)">Santé</button><button class="tab" onclick="showTab('logs',this)">Logs</button><button class="tab" onclick="showTab('tags',this)">Tags NFC</button></div>
+<section id="overview" class="panel active"><div class="grid">
+<div class="card"><h3>Introduction générale</h3><div id="intro" class="big">-- / -- / -- A</div><p class="note">Limite logicielle 48 A/phase · fusibles 50 A/phase<br>Valeurs négatives = injection réseau</p></div>
+<div class="card"><h3>Appartement A</h3><div id="appta" class="big">--</div><p id="wall_a" class="note">--</p></div>
+<div class="card"><h3>Appartement B</h3><div id="apptb" class="big">--</div><p id="wall_b" class="note">--</p></div>
+<div class="card"><h3>Contrôle</h3><p id="reason" class="note">--</p><p id="ramp" class="note">--</p><p id="cycle" class="note">--</p><a class="btn" href="/api/trace.csv" download="trace_bonvillars.csv">Télécharger la trace CSV</a></div>
+<div class="card"><h3>Température R2S Plus</h3><div id="r2s_temps" class="note">Lecture...</div></div>
+</div></section>
+<section id="health" class="panel"><div class="grid" id="health_grid"></div></section>
+<section id="logs" class="panel"><div class="actions"><button onclick="chargerLogs()">Actualiser</button><button onclick="copierLogs()">Copier</button><button onclick="chargerTrace()">Aperçu CSV</button></div><div id="logs" class="logs">En attente...</div><pre id="trace" class="logs" style="display:none"></pre></section>
+<section id="tags" class="panel"><div class="grid"><div class="card"><h3>Enregistrer un tag</h3><label>Serial NFC (hexadécimal)</label><input id="tag_serial" placeholder="ex. 000000000000b1269277"><label>Libellé facultatif</label><input id="tag_label" placeholder="Voiture / utilisateur"><label>Mot de passe du compte delestage</label><input id="tag_password" type="password" autocomplete="current-password"><div class="actions"><button onclick="ajouterTag()">Enregistrer</button></div><p class="note">Le mot de passe est vérifié par PAM et n'est jamais enregistré. Tout tag enregistré peut activer l'autoconsommation sur la borne sur laquelle il est scanné.</p></div>
+<div class="card"><h3>Tags enregistrés</h3><div id="tags_list">Chargement...</div></div></div></section>
 <script>
-function sb(id,ok,txt){const e=document.getElementById(id);e.textContent=txt+(ok?' OK':' HS');e.className='badge '+(ok?'ok':'err');}
-function bar(id,v,max,warn,crit){const e=document.getElementById(id);if(!e)return;const p=Math.min(100,Math.max(0,(v/max)*100));e.style.width=p+'%';e.style.background=v>=crit?'#ef4444':(v>=warn?'#f59e0b':'#38bdf8');}
+function showTab(id,button){document.querySelectorAll('.panel').forEach(e=>e.classList.remove('active'));document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));document.getElementById(id).classList.add('active');if(button)button.classList.add('active');if(id==='tags')chargerTags();if(id==='logs')chargerLogs();}
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function badge(text,state){let cls=state==='HEALTHY'||state===true?'ok':state==='DEGRADED'?'warn':'err';return `<span class="badge ${cls}">${esc(text)}</span>`;}
+function fmtDate(v){return v?new Date(v*1000).toLocaleString('fr-FR'):'Jamais';}
+async function maj(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json();if(d.intro_l1===undefined)return;document.getElementById('mode').textContent=d.mode||'ACTIF';document.getElementById('intro').textContent=`${d.intro_l1.toFixed(1)} / ${d.intro_l2.toFixed(1)} / ${d.intro_l3.toFixed(1)} A`;document.getElementById('appta').textContent=d.appt_a.map(v=>v.toFixed(1)).join(' / ')+' A';document.getElementById('apptb').textContent=d.appt_b.map(v=>v.toFixed(1)).join(' / ')+' A';document.getElementById('reason').textContent=d.reason||'';document.getElementById('ramp').textContent=`Tour de montée : ${d.ramp_turn||'aucun'} · ${d.constrained?'enveloppe générale contrainte':'enveloppe disponible'}`;const cycle=document.getElementById('cycle');if(cycle&&d.cycle_duration_s!==undefined&&d.cycle_duration_s!==null){cycle.textContent=`Cycle : ${d.cycle_duration_s.toFixed(2)} s / ${(d.cycle_budget_s||2).toFixed(2)} s · version ${d.version||'--'}`;cycle.className=d.cycle_late?'note err':'note';}const a=(d.wallboxes||[]).find(w=>w.name==='A'),b=(d.wallboxes||[]).find(w=>w.name==='B');for(const [id,w] of [['wall_a',a],['wall_b',b]]){if(w)document.getElementById(id).textContent=`${w.mode} · ${w.setpoint.phases}P/${w.setpoint.amp}A · ${w.health.state}`;}renderHealth(d);document.getElementById('logs').textContent=(d.logs||[]).join('\n');}catch(e){}}
+function renderHealth(d){
+ const items=[{name:'Onduleur SolarEdge',state:d.health_se,health:d.health_se_detail},{name:'go-e Controller',state:d.health_ctrl,health:d.health_ctrl_detail},...(d.wallboxes||[]).map(w=>({name:'Borne '+w.name,state:w.health.state,health:w.health,car:w.car_state,valid:w.current_valid,mode:w.mode,setpoint:w.setpoint,tag:w.last_tag,tag_date:w.last_tag_scan}))];
+ document.getElementById('health_grid').innerHTML=items.map(x=>{
+  const health=x.health?`<p class="note">Erreurs lecture : ${x.health.errors} · erreurs écriture : ${x.health.write_errors}<br>Dernière erreur : ${esc(x.health.last_error||'aucune')}<br>Dernière erreur écriture : ${esc(x.health.last_write_error||'aucune')}</p>`:'';
+  const wall=x.setpoint?`<p class="note">Voiture : ${x.car} · mesure courante : ${x.valid?'valide':'indisponible'}<br>Mode : ${esc(x.mode)} · consigne : ${x.setpoint.phases}P/${x.setpoint.amp}A<br>Dernier tag : ${esc(x.tag||'aucun')} ${x.tag_date?fmtDate(x.tag_date):''}</p>`:'';
+  return `<div class="card"><h3>${esc(x.name)}</h3><p>${badge(x.state,x.state)}</p>${health}${wall}</div>`;
+ }).join('');
+}
+async function chargerLogs(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json();document.getElementById('logs').textContent=(d.logs||[]).join('\n');}catch(e){document.getElementById('logs').textContent='Erreur de lecture des logs';}}
 async function copierLogs(){try{await navigator.clipboard.writeText(document.getElementById('logs').textContent);}catch(e){}}
-async function chargerApercuTrace(){
-  const pre=document.getElementById('trace_preview');
-  pre.style.display='block';
-  pre.textContent='Chargement...';
-  try{
-    const r=await fetch('/api/trace_tail',{cache:'no-store'});
-    pre.textContent=await r.text();
-  }catch(e){pre.textContent='Erreur de lecture de la trace.';}
-}
-async function maj(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json();if(d.intro_l1===undefined)return;
-document.getElementById('mode').textContent=d.mode||'ACTIF';
-sb('s_se',d.ok_se,'Onduleur SolarEdge');sb('s_ctrl',d.ok_ctrl,'go-e Controller');sb('s_a',d.ok_a,'Borne go-e A');sb('s_b',d.ok_b,'Borne go-e B');
-document.getElementById('intro').textContent=`${d.intro_l1.toFixed(1)} / ${d.intro_l2.toFixed(1)} / ${d.intro_l3.toFixed(1)} A`;
-['1','2','3'].forEach(i=>{const v=d['intro_l'+i];document.getElementById('il'+i).textContent=v.toFixed(1);bar('bl'+i,v,63,48,50);});
-document.getElementById('appta').textContent=d.appt_a.map(x=>x.toFixed(1)).join(' / ')+' A';
-[0,1,2].forEach(i=>{document.getElementById('al'+(i+1)).textContent=d.appt_a[i].toFixed(1);bar('bal'+(i+1),d.appt_a[i],32,25,32);});
-document.getElementById('apptb').textContent=d.appt_b.map(x=>x.toFixed(1)).join(' / ')+' A';
-[0,1,2].forEach(i=>{document.getElementById('bl'+(i+1)+'b').textContent=d.appt_b[i].toFixed(1);bar('bbl'+(i+1),d.appt_b[i],32,25,32);});
-document.getElementById('ca').textContent=`${d.cons_a_ph}P / ${d.cons_a_amp}A`;
-document.getElementById('ra').textContent=`${d.reel_a_amp.toFixed(1)}A (${d.reel_a_kw.toFixed(2)} kW)`;
-document.getElementById('cb').textContent=`${d.cons_b_ph}P / ${d.cons_b_amp}A`;
-document.getElementById('rb').textContent=`${d.reel_b_amp.toFixed(1)}A (${d.reel_b_kw.toFixed(2)} kW)`;
-if(d.logs)document.getElementById('logs').textContent=d.logs.join('\n');
-}catch(e){}}
-setInterval(maj,1000);maj();
-
-const _goe = {};
-function _initGoe(id, label) {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.getElementById(id);
-  if (!svg) return;
-  const el = (tag, attrs) => {
-    const e = document.createElementNS(ns, tag);
-    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-    svg.appendChild(e);
-    return e;
-  };
-  el("rect", {x:75, y:2, width:15, height:16, fill:"#22252a"});
-  el("rect", {x:72, y:12, width:21, height:10, fill:"#343840"});
-  el("rect", {x:24, y:20, width:117, height:160, rx:16, ry:16, fill:"#1c1e22"});
-  const t1 = el("text", {x:82.5, y:41, fill:"#d0d4dc", "font-size":13, "font-weight":"bold", "font-family":"Arial,sans-serif", "text-anchor":"middle"});
-  t1.textContent = "go-e";
-  const t2 = el("text", {x:82.5, y:54, fill:"#8a92a0", "font-size":9, "font-family":"Arial,sans-serif", "text-anchor":"middle"});
-  t2.textContent = label;
-  const cx = 82.5, cy = 108;
-  el("circle", {cx, cy, r:39, fill:"#121316", stroke:"#2e323b", "stroke-width":2});
-  el("circle", {cx, cy, r:25, fill:"#23262d", stroke:"#3c414d", "stroke-width":1.5});
-  [[cx-7,cy-13,2.8],[cx+7,cy-13,2.8],[cx-13,cy-2,3.6],[cx,cy-2,3.6],[cx+13,cy-2,3.6],[cx-9,cy+11,3.6],[cx+9,cy+11,3.6]].forEach(([bx,by,br]) => {
-    el("circle", {cx:bx, cy:by, r:br, fill:"#0d0e11", stroke:"#4a505e"});
-  });
-  const leds = [];
-  for (let i = 0; i < 24; i++) {
-    const a = (i * 15 - 90) * Math.PI / 180;
-    leds.push(el("circle", {cx:(cx + 32 * Math.cos(a)).toFixed(1), cy:(cy + 32 * Math.sin(a)).toFixed(1), r:2.2, fill:"#2b303a"}));
-  }
-  el("circle", {cx:82.5, cy:163.5, r:6.5, fill:"#252830", stroke:"#454b59"});
-  el("rect", {x:72, y:178, width:21, height:9, fill:"#343840"});
-  el("rect", {x:75, y:185, width:15, height:18, fill:"#22252a"});
-  _goe[id] = {leds, idx:0, amp:0, ph:3, kw:0};
-}
-_initGoe("goe_a", "Borne A (1P->L2)");
-_initGoe("goe_b", "Borne B (1P->L3)");
-function _tickGoe() {
-  for (const [id, st] of Object.entries(_goe)) {
-    const n = st.leds.length;
-    for (let i = 0; i < n; i++) st.leds[i].setAttribute("fill", "#2b303a");
-    const txt = document.getElementById(id + "_txt");
-    if (st.amp <= 0.2) {
-      for (let i = 0; i < n; i += 4) st.leds[i].setAttribute("fill", "#5c6470");
-      if (txt) { txt.textContent = `0.00 kW | 0.0 A/ph | ${st.ph}P`; txt.style.color = "#94a3b8"; }
-    } else {
-      st.idx = (st.idx + 1) % n;
-      const heads = st.ph === 1 ? [st.idx] : [st.idx, (st.idx + 8) % n, (st.idx + 16) % n];
-      for (const t of heads) {
-        st.leds[(t - 2 + n) % n].setAttribute("fill", "#0a4a8f");
-        st.leds[(t - 1 + n) % n].setAttribute("fill", "#0077e6");
-        st.leds[t].setAttribute("fill", "#33b5ff");
-      }
-      if (txt) { txt.textContent = `${st.kw.toFixed(2)} kW | ${st.amp.toFixed(1)} A/ph | ${st.ph}P`; txt.style.color = "#38bdf8"; }
-    }
-  }
-}
-setInterval(_tickGoe, 180);
-const _origMaj = maj;
-maj = async function() {
-  await _origMaj();
-  const parse = (s) => (s || "").match(/([0-9.]+)A \(([0-9.]+) kW\)/);
-  const ma = parse(document.getElementById("ra")?.textContent);
-  const mb = parse(document.getElementById("rb")?.textContent);
-  const pa = (document.getElementById("ca")?.textContent || "").startsWith("1P") ? 1 : 3;
-  const pb = (document.getElementById("cb")?.textContent || "").startsWith("1P") ? 1 : 3;
-  if (_goe.goe_a && ma) { _goe.goe_a.amp = parseFloat(ma[1]); _goe.goe_a.kw = parseFloat(ma[2]); _goe.goe_a.ph = pa; }
-  if (_goe.goe_b && mb) { _goe.goe_b.amp = parseFloat(mb[1]); _goe.goe_b.kw = parseFloat(mb[2]); _goe.goe_b.ph = pb; }
-};
-
-function _syncGoe() {
-  const parse = (t) => (t || "").match(/([0-9.]+)A \(([0-9.]+) kW\)/);
-  const ma = parse(document.getElementById("ra")?.textContent);
-  const mb = parse(document.getElementById("rb")?.textContent);
-  const pa = (document.getElementById("ca")?.textContent || "").startsWith("1P") ? 1 : 3;
-  const pb = (document.getElementById("cb")?.textContent || "").startsWith("1P") ? 1 : 3;
-  if (_goe.goe_a && ma) { _goe.goe_a.amp = parseFloat(ma[1]); _goe.goe_a.kw = parseFloat(ma[2]); _goe.goe_a.ph = pa; }
-  if (_goe.goe_b && mb) { _goe.goe_b.amp = parseFloat(mb[1]); _goe.goe_b.kw = parseFloat(mb[2]); _goe.goe_b.ph = pb; }
-}
-setInterval(_syncGoe, 250);
-
-async function _majSysTemp() {
-  const box = document.getElementById('r2s_temps');
-  if (!box) return;
-  try {
-    const r = await fetch('/api/sys', {cache: 'no-store'});
-    if (!r.ok) { box.textContent = 'HTTP ' + r.status; return; }
-    const d = await r.json();
-    if (!d.temps || !d.temps.length) { box.textContent = 'Aucune sonde exposée'; return; }
-    box.innerHTML = d.temps.map(z => {
-      const col = z.c >= 75 ? '#f87171' : (z.c >= 60 ? '#fbbf24' : '#4ade80');
-      const lbl = z.name.replace(/-thermal$/i, '').toUpperCase();
-      return `<div style="display:flex;justify-content:space-between"><span>${lbl}</span><span style="color:${col}">${z.c.toFixed(1)} &deg;C</span></div>`;
-    }).join('');
-  } catch (e) {
-    box.textContent = 'Erreur lecture : ' + e.message;
-  }
-}
-setInterval(_majSysTemp, 5000);
-_majSysTemp();
+async function chargerTrace(){const p=document.getElementById('trace');p.style.display='block';p.textContent='Chargement...';try{const r=await fetch('/api/trace_tail',{cache:'no-store'});p.textContent=await r.text();}catch(e){p.textContent='Erreur de lecture de la trace';}}
+async function chargerTags(){try{const r=await fetch('/api/tags',{cache:'no-store'});const d=await r.json();const tags=d.tags||[];document.getElementById('tags_list').innerHTML=tags.length?`<table><tr><th>Serial</th><th>Libellé</th><th>Dernière utilisation</th><th></th></tr>${tags.map(t=>`<tr><td>${esc(t.serial)}</td><td>${esc(t.label)}</td><td>${fmtDate(t.last_used)}</td><td><button class="danger" onclick="supprimerTag('${esc(t.serial)}')">Supprimer</button></td></tr>`).join('')}</table>`:'<p class="note">Aucun tag enregistré.</p>';}catch(e){document.getElementById('tags_list').textContent='Erreur de lecture des tags';}}
+async function actionTag(action,serial,label){const password=document.getElementById('tag_password').value;if(!password){alert('Saisissez le mot de passe du compte delestage.');return;}try{const r=await fetch('/api/tags',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,serial,label,password})});const d=await r.json();if(!r.ok){alert(d.error||'Action refusée');return;}document.getElementById('tag_password').value='';document.getElementById('tag_serial').value='';document.getElementById('tag_label').value='';await chargerTags();}catch(e){alert('Erreur réseau : '+e.message);}}
+function ajouterTag(){actionTag('add',document.getElementById('tag_serial').value.trim(),document.getElementById('tag_label').value.trim());}
+function supprimerTag(serial){if(confirm('Supprimer le tag '+serial+' ?'))actionTag('delete',serial,'');}
+async function majSysTemp(){const box=document.getElementById('r2s_temps');if(!box)return;try{const r=await fetch('/api/sys',{cache:'no-store'});if(!r.ok){box.textContent='HTTP '+r.status;return;}const d=await r.json();if(!d.temps||!d.temps.length){box.textContent='Aucune sonde exposée';return;}box.innerHTML=d.temps.map(z=>{const col=z.c>=75?'#f87171':z.c>=60?'#fbbf24':'#4ade80';const lbl=esc(z.name.replace(/-thermal$/i,'').toUpperCase());return `<div style="display:flex;justify-content:space-between"><span>${lbl}</span><span style="color:${col}">${z.c.toFixed(1)} &deg;C</span></div>`;}).join('');}catch(e){box.textContent='Erreur lecture : '+e.message;}}
+setInterval(maj,1000);setInterval(majSysTemp,5000);maj();majSysTemp();chargerTags();
 </script></body></html>"""
 
-class H(BaseHTTPRequestHandler):
-    def log_message(self,*a):pass
-    def _streamer_csv(self):
-        self.send_response(200)
-        self.send_header("Content-Type","text/csv; charset=utf-8")
-        self.send_header("Content-Disposition",'attachment; filename="trace_bonvillars.csv"')
-        self.send_header("Cache-Control","no-store")
-        self.end_headers()
-        entete_envoye = False
-        archives = sorted(glob.glob(os.path.join(TRACE_DIR, "trace_*.csv.gz")))
-        for path in archives:
-            try:
-                with gzip.open(path, "rb") as gz:
-                    premiere = True
-                    for ligne in gz:
-                        if premiere:
-                            premiere = False
-                            if entete_envoye:
-                                continue
-                            entete_envoye = True
-                        self.wfile.write(ligne)
-            except Exception:
-                continue
-        if os.path.exists(TRACE_COURANTE):
-            try:
-                with open(TRACE_COURANTE, "rb") as f:
-                    premiere = True
-                    for ligne in f:
-                        if premiere:
-                            premiere = False
-                            if entete_envoye:
-                                continue
-                            entete_envoye = True
-                        self.wfile.write(ligne)
-            except Exception:
-                pass
 
-    def _envoyer_tail_csv(self):
-        self.send_response(200)
-        self.send_header("Content-Type","text/plain; charset=utf-8")
-        self.send_header("Cache-Control","no-store")
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _response(self, status, body, content_type="application/json; charset=utf-8"):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        if not os.path.exists(TRACE_COURANTE):
-            self.wfile.write(b"Aucune trace CSV disponible pour l'heure en cours.")
-            return
-        try:
-            with open(TRACE_COURANTE, "rb") as f:
-                lignes = f.readlines()
-            if not lignes:
-                return
-            sortie = lignes[:1] + lignes[-60:] if len(lignes) > 61 else lignes
-            self.wfile.writelines(sortie)
-        except Exception:
-            pass
+        self.wfile.write(body)
+
+    def _json(self, value, status=200):
+        self._response(status, json.dumps(value, ensure_ascii=False))
+
+    def _read_json(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > 16384:
+            raise ValueError("Requête JSON invalide")
+        return json.loads(self.rfile.read(length).decode("utf-8"))
 
     def do_GET(self):
-        if self.path.startswith("/api/sys"):
-            zones = []
+        path = self.path.split("?", 1)[0]
+        if path == "/api/data":
             try:
-                for zp in sorted(glob.glob("/sys/class/thermal/thermal_zone*")):
-                    tp = os.path.join(zp, "temp")
-                    if not os.path.isfile(tp):
-                        continue
-                    raw = open(tp, "r", encoding="utf-8").read().strip()
-                    val = float(raw)
-                    t_c = round(val / (1000.0 if abs(val) > 200 else 1.0), 1)
-                    ty = os.path.join(zp, "type")
-                    ztype = open(ty, "r", encoding="utf-8").read().strip() if os.path.isfile(ty) else os.path.basename(zp)
-                    zones.append({"name": ztype, "c": t_c})
-                body = json.dumps({"temps": zones}).encode("utf-8")
-            except Exception as exc:
-                body = json.dumps({"temps": [], "err": str(exc)}).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+                with open(STATE_FILE, "rb") as handle:
+                    self._response(200, handle.read())
+            except OSError:
+                self._json({})
             return
-        if self.path.startswith("/api/data"):
-            self.send_response(200)
-            self.send_header("Content-Type","application/json; charset=utf-8")
-            self.send_header("Cache-Control","no-store")
-            self.end_headers()
-            self.wfile.write(open("/dev/shm/etat_temps_reel.json","rb").read() if os.path.exists("/dev/shm/etat_temps_reel.json") else b"{}")
-        elif self.path.startswith("/api/trace.csv"):
-            self._streamer_csv()
-        elif self.path.startswith("/api/trace_tail"):
-            self._envoyer_tail_csv()
-        else:
-            self.send_response(200)
-            self.send_header("Content-Type","text/html; charset=utf-8")
-            self.send_header("Cache-Control","no-store")
-            self.end_headers()
-            self.wfile.write(HTML.encode("utf-8"))
+        if path == "/api/tags":
+            try:
+                self._json({"tags": TAG_STORE.all()})
+            except Exception:
+                self._json({"error": "Lecture des tags impossible"}, 500)
+            return
+        if path == "/api/trace_tail":
+            try:
+                with open(TRACE_COURANTE, "r", encoding="utf-8", errors="replace") as handle:
+                    lines = handle.readlines()
+                self._response(200, "".join(lines[:1] + lines[-60:]), "text/plain; charset=utf-8")
+            except OSError:
+                self._response(200, "Aucune trace CSV disponible.", "text/plain; charset=utf-8")
+            return
+        if path == "/api/trace.csv":
+            self._stream_trace()
+            return
+        if path == "/api/sys":
+            zones = []
+            for zone in sorted(glob.glob("/sys/class/thermal/thermal_zone*")):
+                try:
+                    with open(os.path.join(zone, "temp"), "r", encoding="utf-8") as handle:
+                        value = float(handle.read().strip())
+                    with open(os.path.join(zone, "type"), "r", encoding="utf-8") as handle:
+                        name = handle.read().strip()
+                    zones.append({"name": name, "c": round(value / (1000.0 if abs(value) > 200 else 1.0), 1)})
+                except (OSError, ValueError):
+                    continue
+            self._json({"temps": zones})
+            return
+        self._response(200, HTML, "text/html; charset=utf-8")
 
-ThreadingHTTPServer(("192.168.50.1",80),H).serve_forever()
+    def _stream_trace(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/csv; charset=utf-8")
+        self.send_header("Content-Disposition", 'attachment; filename="trace_bonvillars.csv"')
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        header_sent = False
+        paths = sorted(glob.glob(os.path.join(TRACE_DIR, "trace_*.csv.gz")) + glob.glob(os.path.join(TRACE_DIR, "trace_legacy_*.csv")))
+        if os.path.exists(TRACE_COURANTE):
+            paths.append(TRACE_COURANTE)
+        for path in paths:
+            try:
+                opener = gzip.open if path.endswith(".gz") else open
+                with opener(path, "rb") as handle:
+                    for index, line in enumerate(handle):
+                        if index == 0 and header_sent:
+                            continue
+                        header_sent = True
+                        self.wfile.write(line)
+            except OSError:
+                continue
+
+    def do_POST(self):
+        if self.path.split("?", 1)[0] != "/api/tags":
+            self._json({"error": "Route inconnue"}, 404)
+            return
+        try:
+            data = self._read_json()
+            action = data.get("action")
+            serial = str(data.get("serial", "")).lower()
+            password = data.get("password", "")
+            if not pam_auth.authenticate(password):
+                self._json({"error": "Mot de passe du compte delestage invalide"}, 403)
+                return
+            if action == "add":
+                item = TAG_STORE.add(serial, str(data.get("label", "")))
+                self._json({"ok": True, "tag": item})
+                return
+            if action == "delete":
+                if not TAG_STORE.delete(serial):
+                    self._json({"error": "Tag introuvable"}, 404)
+                    return
+                self._json({"ok": True})
+                return
+            self._json({"error": "Action inconnue"}, 400)
+        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+            self._json({"error": str(exc)}, 400)
+        except OSError as exc:
+            self._json({"error": "Erreur de stockage : %s" % exc}, 500)
+        except Exception:
+            self._json({"error": "Authentification ou action impossible"}, 500)
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

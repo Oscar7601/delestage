@@ -1,0 +1,150 @@
+import os
+import tempfile
+import unittest
+
+import delestage_core as c
+from tag_store import TagStore
+
+try:
+    import delestage_bonvillars as app
+except ModuleNotFoundError:
+    app = None
+
+
+class FakeResponse:
+    def __init__(self, registers=None, error=False):
+        self.registers = registers or []
+        self.error = error
+
+    def isError(self):
+        return self.error
+
+
+class FakeClient:
+    def __init__(self):
+        self.connected = True
+        self.registers = {299: 6, 300: 6, 332: 2, 337: 0}
+        self.writes = []
+        self.input_values = {}
+
+    def read_holding_registers(self, address, count=1, slave=1):
+        return FakeResponse([self.registers.get(address + index, 0) for index in range(count)])
+
+    def read_input_registers(self, address, count=1, slave=1):
+        if address in self.input_values:
+            return FakeResponse(self.input_values[address][:count])
+        return FakeResponse([0] * count)
+
+    def write_registers(self, address, values, slave=1):
+        self.writes.append((address, list(values)))
+        for index, value in enumerate(values):
+            self.registers[address + index] = value
+        return FakeResponse()
+
+    def close(self):
+        self.connected = False
+
+
+class TagStoreTests(unittest.TestCase):
+    def test_add_touch_delete_and_corruption_guard(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "tags.json")
+            store = TagStore(path)
+            serial = "b1269277" + "0" * 12
+            store.add("B1269277", "A")
+            store.touch(serial, 123.0)
+            self.assertEqual(store.all()[0]["serial"], serial)
+            self.assertEqual(store.all()[0]["last_used"], 123.0)
+            self.assertTrue(store.delete(serial))
+            self.assertEqual(store.all(), [])
+            store.add("B1269277")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("not json")
+            self.assertEqual(store.all(), [])
+            with self.assertRaises(Exception):
+                store.add("000000000000b1998f77")
+
+
+@unittest.skipIf(app is None, "pymodbus non installé")
+class IntegrationTests(unittest.TestCase):
+    def test_wallbox_current_mapping_is_l1_l2_l3(self):
+        client = FakeClient()
+        client.input_values[100] = [2]
+        client.input_values[114] = [0, 12, 0, 34, 0, 56]
+        client.input_values[327] = [0, 0, 0, 0, 0]
+        state = c.WallboxState("A")
+        self.assertTrue(app.read_wallbox(client, state, 10.0))
+        self.assertEqual(state.currents, [1.2, 3.4, 5.6])
+
+    def test_active_write_uses_only_volatile_registers(self):
+        client = FakeClient()
+        state = c.WallboxState("A")
+        state.health.read_ok(now=10.0)
+        state.actual = dict(client.registers)
+        state.initialized = True
+        target = c.Setpoint(phases=1, amp=16, off=False)
+        self.assertTrue(app.send_setpoint(client, state, target, 11.0, resync=True))
+        self.assertEqual(client.registers[299], 16)
+        self.assertEqual(client.registers[332], 1)
+        self.assertEqual(client.registers[337], 2)
+        self.assertNotIn(300, [address for address, values in client.writes])
+        self.assertEqual(state.health.state(11.0), c.HEALTHY)
+
+    def test_off_write_does_not_write_zero_amps(self):
+        client = FakeClient()
+        client.registers[337] = 2
+        state = c.WallboxState("A")
+        state.health.read_ok(now=10.0)
+        state.actual = dict(client.registers)
+        state.initialized = True
+        target = c.Setpoint(phases=3, amp=0, off=True)
+        self.assertTrue(app.send_setpoint(client, state, target, 11.0, resync=True))
+        self.assertEqual(client.registers[337], 1)
+        self.assertEqual(client.registers[299], 6)
+        self.assertNotIn(299, [address for address, values in client.writes])
+
+    def test_dashboard_and_trace_expose_version_and_cycle_metrics(self):
+        states = {"A": c.WallboxState("A", car_state=1), "B": c.WallboxState("B", car_state=1)}
+        for state in states.values():
+            state.health.read_ok(now=10.0)
+            state.current_valid = True
+        data = c.Measurements([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], True, True)
+        allocation = c.allocate(states, data, now=10.0)
+        dashboard = app.dashboard_state(states, data, allocation, True, True, 10.0, "TEST", cycle_duration=2.5)
+        self.assertEqual(dashboard["version"], c.VERSION)
+        self.assertEqual(dashboard["cycle_duration_s"], 2.5)
+        self.assertTrue(dashboard["cycle_late"])
+        row = app.trace_row("TEST", data, states, allocation, 10.0, cycle_duration=2.5)
+        self.assertEqual(row["version"], c.VERSION)
+        self.assertEqual(row["cycle_duration_s"], 2.5)
+        self.assertEqual(row["cycle_late"], 1)
+
+    def test_registered_tag_activates_auto_without_toggle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TagStore(os.path.join(directory, "tags.json"))
+            serial = "000000000000b1269277"
+            store.add(serial)
+            state = c.WallboxState("A", car_state=2)
+            state.health.read_ok(now=10.0)
+            state.initialized = True
+            state.nfc_initialized = True
+            state.last_rfid = "00000000000000000000"
+            state.last_lrr = 1
+            state.actual = {"rfid": serial}
+            original = app.http_lrr
+            app.http_lrr = lambda ip: (True, 2)
+            try:
+                app.process_nfc(state, "127.0.0.1", store, 11.0, wall_now=123.0)
+                self.assertEqual(state.mode, c.AUTOCONSOMMATION)
+                self.assertEqual(state.last_tag_scan, 123.0)
+                app.http_lrr = lambda ip: (True, 3)
+                app.process_nfc(state, "127.0.0.1", store, 12.0, wall_now=124.0)
+                self.assertEqual(state.mode, c.AUTOCONSOMMATION)
+                self.assertEqual(state.last_tag_scan, 124.0)
+            finally:
+                app.http_lrr = original
+            self.assertIsNotNone(store.find(serial)["last_used"])
+
+
+if __name__ == "__main__":
+    unittest.main()
