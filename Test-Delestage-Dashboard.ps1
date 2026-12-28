@@ -32,14 +32,25 @@ if (-not (Get-Command ssh -ErrorAction SilentlyContinue)) {
     throw "OpenSSH est requis sur le PC Windows."
 }
 
+function Convert-ToRemoteCommand {
+    param(
+        [string]$Script,
+        [string[]]$Arguments
+    )
+    $script = $Script.Replace("`r", "")
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($script)
+    $encoded = [Convert]::ToBase64String($bytes)
+    $argumentList = $Arguments -join ' '
+    return "printf '%s' '$encoded' | base64 -d | bash -s -- $argumentList"
+}
+
 function Invoke-RemoteScript {
     param(
         [string]$Script,
         [string[]]$Arguments
     )
-    $command = "bash -s -- $($Arguments -join ' ')"
-    $Script = $Script.Replace("`r", "")
-    $output = $Script | & ssh "${NanoUser}@${NanoHost}" $command
+    $command = Convert-ToRemoteCommand -Script $Script -Arguments $Arguments
+    $output = & ssh "${NanoUser}@${NanoHost}" $command
     if ($LASTEXITCODE -ne 0) {
         throw "Échec de la commande distante (code $LASTEXITCODE) : $output"
     }
@@ -107,8 +118,8 @@ fi
 :
 '@
 
-$preflightScript = $preflightScript.Replace("`r", "")
-$preflightOutput = $preflightScript | & ssh "${NanoUser}@${NanoHost}" "bash -s -- $DashboardPort"
+$preflightCommand = Convert-ToRemoteCommand -Script $preflightScript -Arguments @($DashboardPort)
+$preflightOutput = & ssh "${NanoUser}@${NanoHost}" $preflightCommand
 $preflightCode = $LASTEXITCODE
 if ($preflightCode -ne 0) {
     throw "Précontrôle refusé (code $preflightCode) : $preflightOutput"
