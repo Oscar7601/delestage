@@ -336,7 +336,7 @@ def process_nfc(state, ip, tag_store, now, wall_now=None):
         return
     state.last_tag = rfid
     state.last_tag_scan = time.time() if wall_now is None else wall_now
-    tag_store.touch(rfid, state.last_tag_scan)
+    tag_store.touch(rfid, state.last_tag_scan, wallbox=state.name)
     if not state.car_present:
         logging.info("Tag %s sur borne %s ignoré : aucune voiture connectée", rfid, state.name)
         return

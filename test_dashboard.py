@@ -1,0 +1,127 @@
+import http.client
+import http.client
+import json
+import os
+import tempfile
+import threading
+import unittest
+
+import dashboard_web
+from simulation_pack import SimulationPackManager
+from tag_store import TagStore
+
+
+class DashboardTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.manager = SimulationPackManager(
+            state_file=os.path.join(self.directory.name, "session.json"),
+            pack_path=os.path.join(os.path.dirname(__file__), "simulation_client.py"),
+            nano_host="192.168.50.1",
+            nano_port=8080,
+            authenticator=lambda password: password == "test-password",
+        )
+        self.original_manager = dashboard_web.SIMULATION_MANAGER
+        self.original_tags = dashboard_web.TAG_STORE
+        dashboard_web.SIMULATION_MANAGER = self.manager
+        dashboard_web.TAG_STORE = TagStore(os.path.join(self.directory.name, "tags.json"))
+        self.server = dashboard_web.ThreadingHTTPServer(("127.0.0.1", 0), dashboard_web.Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_address[1]
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+        dashboard_web.SIMULATION_MANAGER = self.original_manager
+        dashboard_web.TAG_STORE = self.original_tags
+        self.directory.cleanup()
+
+    def request(self, method, path, body=None, token=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        headers = {}
+        if body is not None:
+            body = json.dumps(body)
+            headers["Content-Type"] = "application/json"
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        data = response.read()
+        result = (response.status, dict(response.getheaders()), data)
+        connection.close()
+        return result
+
+    def test_tabs_and_password_protected_pack_download(self):
+        status, _, body = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        for label in ("Vue d'ensemble", "Santé", "Journaux", "Tags NFC", "Pack simulation"):
+            self.assertIn(label.encode("utf-8"), body)
+        status, _, _ = self.request("POST", "/api/simulation/unlock", {"password": "wrong"})
+        self.assertEqual(status, 403)
+        status, _, _ = self.request("GET", "/api/simulation/pack")
+        self.assertEqual(status, 401)
+        status, _, body = self.request("POST", "/api/simulation/unlock", {"password": "test-password"})
+        self.assertEqual(status, 200)
+        access = json.loads(body)["token"]
+        status, headers, pack = self.request("GET", "/api/simulation/pack", token=access)
+        self.assertEqual(status, 200)
+        self.assertIn("Delestage-Simulation.py", headers["Content-Disposition"])
+        compile(pack, "Delestage-Simulation.py", "exec")
+        self.assertNotIn(b"test-password", pack)
+        status, _, body = self.request("GET", "/api/simulation/status", token=access)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["state"], "IDLE")
+
+    def test_goe_photo_route_and_embedded_pack(self):
+        status, headers, body = self.request("GET", "/api/goe-core.png")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "image/png")
+        self.assertIn("max-age=86400", headers["Cache-Control"])
+        with open(os.path.join(os.path.dirname(__file__), "goe_core.png"), "rb") as handle:
+            self.assertEqual(body, handle.read())
+        status, _, body = self.request("POST", "/api/simulation/unlock", {"password": "test-password"})
+        self.assertEqual(status, 200)
+        access = json.loads(body)["token"]
+        status, _, pack = self.request("GET", "/api/simulation/pack", token=access)
+        self.assertEqual(status, 200)
+        self.assertNotIn(b"__GOE_IMAGE_BASE64__", pack)
+        compile(pack, "Delestage-Simulation.py", "exec")
+
+    def test_agent_registration_and_single_session_conflict(self):
+        status, _, body = self.request("POST", "/api/simulation/unlock", {"password": "test-password"})
+        access = json.loads(body)["token"]
+        _, _, first_pack = self.request("GET", "/api/simulation/pack", token=access)
+        _, _, second_pack = self.request("GET", "/api/simulation/pack", token=access)
+        first_token = self.registration_token(first_pack)
+        second_token = self.registration_token(second_pack)
+        status, _, body = self.request(
+            "POST",
+            "/api/simulation/agent",
+            {"action": "register", "token": first_token},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["state"], "READY")
+        status, _, _ = self.request(
+            "POST",
+            "/api/simulation/agent",
+            {"action": "register", "token": second_token},
+        )
+        self.assertEqual(status, 409)
+        status, _, body = self.request("GET", "/api/simulation/status", token=access)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["peer_ip"], "127.0.0.1")
+
+    @staticmethod
+    def registration_token(pack):
+        import ast
+        tree = ast.parse(pack.decode("utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "REGISTRATION_TOKEN" for target in node.targets):
+                return ast.literal_eval(node.value)
+        raise AssertionError("Jeton introuvable")
+
+
+if __name__ == "__main__":
+    unittest.main()

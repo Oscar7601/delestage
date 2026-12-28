@@ -4,7 +4,7 @@ param(
     [string]$NanoHost = "192.168.50.1",
     [string]$BackupRoot = (Join-Path $env:USERPROFILE "Desktop\NanoPi_Backup"),
     [string]$Repository = "Oscar7601/delestage",
-    [string]$SourceRef = "vibe/delestage-v2-fea392",
+    [string]$SourceRef = "vibe/simulation-pack-fea392",
     [string[]]$RestartServices = @(),
     [switch]$BackupOnly
 )
@@ -16,7 +16,10 @@ $files = @(
     "simu_bonvillars.py",
     "delestage_core.py",
     "tag_store.py",
-    "pam_auth.py"
+    "pam_auth.py",
+    "simulation_pack.py",
+    "simulation_client.py",
+    "goe_core.png"
 )
 
 function Invoke-Checked {
@@ -105,7 +108,7 @@ Invoke-Checked -FilePath "scp" -Arguments @($deployArchive, "${NanoUser}@${NanoH
 
 Write-Host "5/6 Extraction et vérification syntaxique sur le NanoPi..."
 Invoke-Checked -FilePath "ssh" -Arguments @("${NanoUser}@${NanoHost}", "cd /opt/delestage && tar -xzf $remoteDeploy --strip-components=2 && rm -f $remoteDeploy")
-$remoteCheck = 'cd /opt/delestage && python3 -m py_compile delestage_bonvillars.py dashboard_web.py simu_bonvillars.py delestage_core.py tag_store.py pam_auth.py; rc=$?; rm -rf __pycache__; exit $rc'
+$remoteCheck = 'cd /opt/delestage && python3 -m py_compile delestage_bonvillars.py dashboard_web.py simu_bonvillars.py delestage_core.py tag_store.py pam_auth.py simulation_pack.py simulation_client.py; rc=$?; rm -rf __pycache__; exit $rc'
 Invoke-Checked -FilePath "ssh" -Arguments @("${NanoUser}@${NanoHost}", $remoteCheck)
 
 Write-Host "6/6 Déploiement terminé. Aucun service n'a été redémarré."

@@ -54,11 +54,26 @@ class TagStore:
                         aliases.update(self.variants(alias))
                 except (ValueError, TypeError):
                     continue
+                history = []
+                raw_history = item.get("history", [])
+                if not isinstance(raw_history, list):
+                    raw_history = []
+                for entry in raw_history:
+                    if not isinstance(entry, dict):
+                        continue
+                    try:
+                        history.append({
+                            "wallbox": str(entry.get("wallbox", ""))[:1],
+                            "at": float(entry["at"]),
+                        })
+                    except (KeyError, TypeError, ValueError):
+                        continue
                 tags.append({
                     "serial": serial,
                     "label": str(item.get("label", ""))[:80],
                     "last_used": item.get("last_used"),
                     "aliases": sorted(aliases),
+                    "history": history[-100:],
                 })
             return {"tags": tags}
         except FileNotFoundError:
@@ -165,7 +180,7 @@ class TagStore:
             handle.close()
             self._local_lock.release()
 
-    def touch(self, serial, when=None):
+    def touch(self, serial, when=None, wallbox=None):
         candidates = self.variants(serial)
         when = time.time() if when is None else when
         handle = self._locked()
@@ -174,6 +189,9 @@ class TagStore:
             for item in data["tags"]:
                 if self._matches(item, candidates):
                     item["last_used"] = when
+                    if wallbox is not None:
+                        item.setdefault("history", []).append({"wallbox": str(wallbox)[:1], "at": when})
+                        item["history"] = item["history"][-100:]
                     self._write_unlocked(data)
                     return item
             return None

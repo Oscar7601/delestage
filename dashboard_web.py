@@ -6,41 +6,93 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pam_auth
+from simulation_pack import SessionBusy, SimulationPackManager
 from tag_store import TagStore
 
 TRACE_DIR = os.environ.get("DELESTAGE_TRACE_DIR", "/dev/shm")
 TRACE_COURANTE = os.path.join(TRACE_DIR, "trace_courante.csv")
 STATE_FILE = os.environ.get("DELESTAGE_STATE", "/dev/shm/etat_temps_reel.json")
+GOE_IMAGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "goe_core.png")
 TAGS_FILE = os.environ.get("DELESTAGE_TAGS", "/opt/delestage/tags.json")
 TAG_STORE = TagStore(TAGS_FILE)
 HOST = os.environ.get("DELESTAGE_DASHBOARD_HOST", "192.168.50.1")
 PORT = int(os.environ.get("DELESTAGE_DASHBOARD_PORT", "80"))
+SIMULATION_MANAGER = SimulationPackManager(
+    state_file=os.environ.get("DELESTAGE_SIMULATION_STATE", "/dev/shm/delestage_simulation_session.json"),
+    pack_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "simulation_client.py"),
+    nano_host=os.environ.get("DELESTAGE_NANOPI_HOST", "192.168.50.1"),
+    nano_port=os.environ.get("DELESTAGE_NANOPI_PORT", str(PORT)),
+)
 
 HTML = r"""<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Délestage Bonvillars</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}h1{font-size:20px}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tabs{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}.tab,button,.btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 11px;cursor:pointer;text-decoration:none}.tab.active{border-color:#38bdf8;color:#38bdf8}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.card{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:13px}.card h2,.card h3{font-size:14px;color:#94a3b8;margin:0 0 9px}.big{font-size:21px;font-weight:700}.badge{display:inline-block;border:1px solid #475569;border-radius:12px;padding:3px 8px;font-size:12px}.ok{color:#4ade80;border-color:#166534}.warn{color:#fbbf24;border-color:#92400e}.err{color:#f87171;border-color:#991b1b}.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font:12px monospace;height:430px;overflow:auto;white-space:pre-wrap}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px;border-bottom:1px solid #334155;vertical-align:top}input{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:5px;padding:7px;margin:3px 0;max-width:100%}label{display:block;font-size:12px;color:#94a3b8;margin-top:7px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.note{font-size:12px;color:#94a3b8;line-height:1.5}pre{white-space:pre-wrap;font:12px monospace}.danger{color:#f87171}
+body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}h1{font-size:20px}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tabs{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}.tab,button,.btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 11px;cursor:pointer;text-decoration:none}.tab.active{border-color:#38bdf8;color:#38bdf8}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.card{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:13px}.card h2,.card h3{font-size:14px;color:#94a3b8;margin:0 0 9px}.big{font-size:21px;font-weight:700}.badge{display:inline-block;border:1px solid #475569;border-radius:12px;padding:3px 8px;font-size:12px}.ok{color:#4ade80;border-color:#166534}.warn{color:#fbbf24;border-color:#92400e}.err{color:#f87171;border-color:#991b1b}.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font:12px monospace;height:430px;overflow:auto;white-space:pre-wrap}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px;border-bottom:1px solid #334155;vertical-align:top}input{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:5px;padding:7px;margin:3px 0;max-width:100%}label{display:block;font-size:12px;color:#94a3b8;margin-top:7px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.note{font-size:12px;color:#94a3b8;line-height:1.5}pre{white-space:pre-wrap}.danger{color:#f87171}details{margin-top:6px}summary{cursor:pointer;color:#94a3b8}.goe-photo-card{text-align:center}.goe-photo{position:relative;width:180px;max-width:100%;aspect-ratio:800/1280;margin:0 auto}.goe-photo img{display:block;width:100%;height:100%}.goe-led{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);background:#2b303a;box-shadow:0 0 3px #0008}.goe-photo-card .note{margin-top:7px}
 </style></head><body>
 <div class="top"><h1>⚡ Délestage dynamique — Bonvillars</h1><span id="mode" class="badge">Connexion...</span></div>
-<div class="tabs"><button class="tab active" onclick="showTab('overview',this)">Vue d'ensemble</button><button class="tab" onclick="showTab('health',this)">Santé</button><button class="tab" onclick="showTab('logs',this)">Logs</button><button class="tab" onclick="showTab('tags',this)">Tags NFC</button></div>
+<div class="tabs">
+<button class="tab active" onclick="showTab('overview',this)">Vue d'ensemble</button>
+<button class="tab" onclick="showTab('health',this)">Santé</button>
+<button class="tab" onclick="showTab('logs',this)">Journaux</button>
+<button class="tab" onclick="showTab('tags',this)">Tags NFC</button>
+<button class="tab" onclick="showTab('simulation',this)">Pack simulation</button>
+</div>
 <section id="overview" class="panel active"><div class="grid">
 <div class="card"><h3>Introduction générale</h3><div id="intro" class="big">-- / -- / -- A</div><p class="note">Limite logicielle 48 A/phase · fusibles 50 A/phase<br>Valeurs négatives = injection réseau</p></div>
 <div class="card"><h3>Appartement A</h3><div id="appta" class="big">--</div><p id="wall_a" class="note">--</p></div>
 <div class="card"><h3>Appartement B</h3><div id="apptb" class="big">--</div><p id="wall_b" class="note">--</p></div>
 <div class="card"><h3>Contrôle</h3><p id="reason" class="note">--</p><p id="ramp" class="note">--</p><p id="cycle" class="note">--</p><a class="btn" href="/api/trace.csv" download="trace_bonvillars.csv">Télécharger la trace CSV</a></div>
 <div class="card"><h3>Température R2S Plus</h3><div id="r2s_temps" class="note">Lecture...</div></div>
-</div></section>
+</div><div class="grid" id="wallbox_photos"></div></section>
 <section id="health" class="panel"><div class="grid" id="health_grid"></div></section>
-<section id="logs" class="panel"><div class="actions"><button onclick="chargerLogs()">Actualiser</button><button onclick="copierLogs()">Copier</button><button onclick="chargerTrace()">Aperçu CSV</button></div><div id="logs" class="logs">En attente...</div><pre id="trace" class="logs" style="display:none"></pre></section>
-<section id="tags" class="panel"><div class="grid"><div class="card"><h3>Enregistrer un tag</h3><label>Serial NFC (hexadécimal)</label><input id="tag_serial" placeholder="ex. 000000000000b1269277"><label>Libellé facultatif</label><input id="tag_label" placeholder="Voiture / utilisateur"><label>Mot de passe du compte delestage</label><input id="tag_password" type="password" autocomplete="current-password"><div class="actions"><button onclick="ajouterTag()">Enregistrer</button></div><p class="note">Le mot de passe est vérifié par PAM et n'est jamais enregistré. Tout tag enregistré peut activer l'autoconsommation sur la borne sur laquelle il est scanné.</p></div>
-<div class="card"><h3>Tags enregistrés</h3><div id="tags_list">Chargement...</div></div></div></section>
+<section id="logs" class="panel"><div class="actions"><button onclick="chargerLogs()">Actualiser</button><button onclick="copierLogs()">Copier</button><button onclick="chargerTrace()">Aperçu CSV</button></div><div id="logs_output" class="logs">En attente...</div><pre id="trace" class="logs" style="display:none"></pre></section>
+<section id="tags" class="panel"><div class="grid"><div class="card"><h3>Enregistrer un tag</h3><label>Serial NFC (hexadécimal)</label><input id="tag_serial" placeholder="ex. 000000000000b1269277"><label>Libellé facultatif</label><input id="tag_label" placeholder="Voiture / utilisateur"><label>Mot de passe du compte delestage</label><input id="tag_password" type="password" autocomplete="current-password"><div class="actions"><button onclick="ajouterTag()">Enregistrer</button></div><p class="note">Le mot de passe est vérifié sur le NanoPi et n'est jamais enregistré. Tout tag enregistré peut activer l'autoconsommation sur la borne sur laquelle il est scanné.</p></div>
+<div class="card"><h3>Tags enregistrés et historique</h3><div id="tags_list">Chargement...</div></div></div></section>
+<section id="simulation" class="panel"><div class="grid">
+<div class="card" id="simulation_locked"><h3>Accès technicien</h3><p class="note">Saisissez le mot de passe du compte <strong>delestage</strong> pour déverrouiller le pack de simulation.</p><label>Mot de passe du compte delestage</label><input id="simulation_password" type="password" autocomplete="current-password"><div class="actions"><button onclick="unlockSimulation()">Déverrouiller</button></div><p id="simulation_auth_error" class="note err"></p></div>
+<div class="card" id="simulation_unlocked" style="display:none"><h3>Pack simulation</h3><p class="note">Le fichier unique contient la GUI, la photo Go-e Core et l'agent de session. Le PC contacte le NanoPi ; son IP n'est pas configurée à l'avance.</p><div class="actions"><button onclick="downloadSimulationPack()">Télécharger le pack</button><button onclick="refreshSimulationStatus()">Actualiser la session</button></div><pre id="simulation_status" class="note">Session non chargée.</pre></div>
+</div></section>
 <script>
-function showTab(id,button){document.querySelectorAll('.panel').forEach(e=>e.classList.remove('active'));document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));document.getElementById(id).classList.add('active');if(button)button.classList.add('active');if(id==='tags')chargerTags();if(id==='logs')chargerLogs();}
+let simulationToken = null;
+let latestData = null;
+const GOE_LED_COUNT = 24;
+const GOE_IMAGE_WIDTH = 800;
+const GOE_IMAGE_HEIGHT = 1280;
+const GOE_RING_CENTER_X = 399.3186570662448;
+const GOE_RING_CENTER_Y = 868.5275352648889;
+const GOE_RING_RADIUS = 272.443792665552;
+function goeLedStyle(index){const angle=(index*(360/GOE_LED_COUNT)-90)*Math.PI/180;const x=(GOE_RING_CENTER_X+GOE_RING_RADIUS*Math.cos(angle))/GOE_IMAGE_WIDTH*100;const y=(GOE_RING_CENTER_Y+GOE_RING_RADIUS*Math.sin(angle))/GOE_IMAGE_HEIGHT*100;return `left:${x.toFixed(4)}%;top:${y.toFixed(4)}%;`;}
+function goePhotoCard(w){const name=esc(w.name);const leds=Array.from({length:GOE_LED_COUNT},(_,index)=>`<span class="goe-led" style="${goeLedStyle(index)}"></span>`).join('');return `<div class="card goe-photo-card" data-photo-card="${name}"><h3>Borne ${name}</h3><div class="goe-photo"><img src="/api/goe-core.png" alt="Go-e Core ${name}">${leds}</div><p class="note" data-photo-info>--</p></div>`;}
+function renderWallboxPhotos(d){
+ const container=document.getElementById('wallbox_photos');
+ const walls=d.wallboxes||[];
+ if(!container.children.length&&walls.length)container.innerHTML=walls.map(goePhotoCard).join('');
+ const head=Math.floor(Date.now()/250)%GOE_LED_COUNT;
+ for(const w of walls){
+  const card=Array.from(container.children).find(element=>element.dataset.photoCard===w.name);
+  if(!card)continue;
+  const setpoint=w.setpoint||{phases:3,amp:0,off:true};
+  const currents=Array.isArray(w.currents)?w.currents:[0,0,0];
+  const maxCurrent=currents.length?Math.max(...currents):0;
+  const connected=w.car_present===true||(w.car_state>=2&&w.car_state<=4);
+  const paused=setpoint.off||!w.current_valid||maxCurrent<=0.2;
+  const phases=setpoint.phases===1?1:3;
+  const colors=Array(GOE_LED_COUNT).fill('#2b303a');
+  if(!connected){for(let index=0;index<GOE_LED_COUNT;index+=4)colors[index]='#5c6470';}
+  else if(paused){colors.fill('#1d4e6e');}
+  else{const heads=phases===1?[head]:[head,(head+8)%GOE_LED_COUNT,(head+16)%GOE_LED_COUNT];for(const tete of heads){colors[(tete-2+GOE_LED_COUNT)%GOE_LED_COUNT]='#0a4a8f';colors[(tete-1+GOE_LED_COUNT)%GOE_LED_COUNT]='#0077e6';colors[tete]='#33b5ff';}}
+  card.querySelectorAll('.goe-led').forEach((led,index)=>{led.style.background=colors[index];});
+  const info=card.querySelector('[data-photo-info]');
+  if(info)info.textContent=`${w.mode||''} · ${setpoint.phases}P/${setpoint.amp}A · ${w.current_valid?'mesure valide':'mesure indisponible'}`;
+ }
+}
+function showTab(id,button){document.querySelectorAll('.panel').forEach(e=>e.classList.remove('active'));document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));document.getElementById(id).classList.add('active');if(button)button.classList.add('active');if(id==='tags')chargerTags();if(id==='logs')chargerLogs();if(id==='simulation'&&simulationToken)refreshSimulationStatus();}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function badge(text,state){let cls=state==='HEALTHY'||state===true?'ok':state==='DEGRADED'?'warn':'err';return `<span class="badge ${cls}">${esc(text)}</span>`;}
 function fmtDate(v){return v?new Date(v*1000).toLocaleString('fr-FR'):'Jamais';}
-async function maj(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json();if(d.intro_l1===undefined)return;document.getElementById('mode').textContent=d.mode||'ACTIF';document.getElementById('intro').textContent=`${d.intro_l1.toFixed(1)} / ${d.intro_l2.toFixed(1)} / ${d.intro_l3.toFixed(1)} A`;document.getElementById('appta').textContent=d.appt_a.map(v=>v.toFixed(1)).join(' / ')+' A';document.getElementById('apptb').textContent=d.appt_b.map(v=>v.toFixed(1)).join(' / ')+' A';document.getElementById('reason').textContent=d.reason||'';document.getElementById('ramp').textContent=`Tour de montée : ${d.ramp_turn||'aucun'} · ${d.constrained?'enveloppe générale contrainte':'enveloppe disponible'}`;const cycle=document.getElementById('cycle');if(cycle&&d.cycle_duration_s!==undefined&&d.cycle_duration_s!==null){cycle.textContent=`Cycle : ${d.cycle_duration_s.toFixed(2)} s / ${(d.cycle_budget_s||2).toFixed(2)} s · version ${d.version||'--'}`;cycle.className=d.cycle_late?'note err':'note';}const a=(d.wallboxes||[]).find(w=>w.name==='A'),b=(d.wallboxes||[]).find(w=>w.name==='B');for(const [id,w] of [['wall_a',a],['wall_b',b]]){if(w)document.getElementById(id).textContent=`${w.mode} · ${w.setpoint.phases}P/${w.setpoint.amp}A · ${w.health.state}`;}renderHealth(d);document.getElementById('logs').textContent=(d.logs||[]).join('\n');}catch(e){}}
+function lastScan(tag,wallbox){const scans=(tag.history||[]).filter(s=>s.wallbox===wallbox);return scans.length?fmtDate(scans[scans.length-1].at):'Jamais';}
+async function maj(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json();if(d.intro_l1===undefined)return;document.getElementById('mode').textContent=d.mode||'ACTIF';document.getElementById('intro').textContent=`${d.intro_l1.toFixed(1)} / ${d.intro_l2.toFixed(1)} / ${d.intro_l3.toFixed(1)} A`;document.getElementById('appta').textContent=d.appt_a.map(v=>v.toFixed(1)).join(' / ')+' A';document.getElementById('apptb').textContent=d.appt_b.map(v=>v.toFixed(1)).join(' / ')+' A';document.getElementById('reason').textContent=d.reason||'';document.getElementById('ramp').textContent=`Tour de montée : ${d.ramp_turn||'aucun'} · ${d.constrained?'enveloppe générale contrainte':'enveloppe disponible'}`;const cycle=document.getElementById('cycle');if(cycle&&d.cycle_duration_s!==undefined&&d.cycle_duration_s!==null){cycle.textContent=`Cycle : ${d.cycle_duration_s.toFixed(2)} s / ${(d.cycle_budget_s||2).toFixed(2)} s · version ${d.version||'--'}`;cycle.className=d.cycle_late?'note err':'note';}const a=(d.wallboxes||[]).find(w=>w.name==='A'),b=(d.wallboxes||[]).find(w=>w.name==='B');for(const [id,w] of [['wall_a',a],['wall_b',b]]){if(w)document.getElementById(id).textContent=`${w.mode} · ${w.setpoint.phases}P/${w.setpoint.amp}A · ${w.health.state}`;}latestData=d;renderHealth(d);renderWallboxPhotos(d);document.getElementById('logs_output').textContent=(d.logs||[]).join('\n');}catch(e){}}
 function renderHealth(d){
  const items=[{name:'Onduleur SolarEdge',state:d.health_se,health:d.health_se_detail},{name:'go-e Controller',state:d.health_ctrl,health:d.health_ctrl_detail},...(d.wallboxes||[]).map(w=>({name:'Borne '+w.name,state:w.health.state,health:w.health,car:w.car_state,valid:w.current_valid,mode:w.mode,setpoint:w.setpoint,tag:w.last_tag,tag_date:w.last_tag_scan}))];
  document.getElementById('health_grid').innerHTML=items.map(x=>{
@@ -49,15 +101,20 @@ function renderHealth(d){
   return `<div class="card"><h3>${esc(x.name)}</h3><p>${badge(x.state,x.state)}</p>${health}${wall}</div>`;
  }).join('');
 }
-async function chargerLogs(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json();document.getElementById('logs').textContent=(d.logs||[]).join('\n');}catch(e){document.getElementById('logs').textContent='Erreur de lecture des logs';}}
-async function copierLogs(){try{await navigator.clipboard.writeText(document.getElementById('logs').textContent);}catch(e){}}
+async function chargerLogs(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json();document.getElementById('logs_output').textContent=(d.logs||[]).join('\n');}catch(e){document.getElementById('logs_output').textContent='Erreur de lecture des logs';}}
+async function copierLogs(){try{await navigator.clipboard.writeText(document.getElementById('logs_output').textContent);}catch(e){}}
 async function chargerTrace(){const p=document.getElementById('trace');p.style.display='block';p.textContent='Chargement...';try{const r=await fetch('/api/trace_tail',{cache:'no-store'});p.textContent=await r.text();}catch(e){p.textContent='Erreur de lecture de la trace';}}
-async function chargerTags(){try{const r=await fetch('/api/tags',{cache:'no-store'});const d=await r.json();const tags=d.tags||[];document.getElementById('tags_list').innerHTML=tags.length?`<table><tr><th>Serial</th><th>Libellé</th><th>Dernière utilisation</th><th></th></tr>${tags.map(t=>`<tr><td>${esc(t.serial)}</td><td>${esc(t.label)}</td><td>${fmtDate(t.last_used)}</td><td><button class="danger" onclick="supprimerTag('${esc(t.serial)}')">Supprimer</button></td></tr>`).join('')}</table>`:'<p class="note">Aucun tag enregistré.</p>';}catch(e){document.getElementById('tags_list').textContent='Erreur de lecture des tags';}}
+async function chargerTags(){try{const r=await fetch('/api/tags',{cache:'no-store'});const d=await r.json();const tags=d.tags||[];document.getElementById('tags_list').innerHTML=tags.length?`<table><tr><th>Serial</th><th>Libellé</th><th>Dernière utilisation</th><th>Borne A</th><th>Borne B</th><th>Historique</th><th></th></tr>${tags.map(t=>{const history=(t.history||[]).slice(-10).reverse().map(s=>`${esc(s.wallbox)} · ${fmtDate(s.at)}`).join('<br>');return `<tr><td>${esc(t.serial)}</td><td>${esc(t.label)}</td><td>${fmtDate(t.last_used)}</td><td>${lastScan(t,'A')}</td><td>${lastScan(t,'B')}</td><td><details><summary>Voir</summary>${history||'Aucun scan'}</details></td><td><button class="danger" onclick="supprimerTag('${esc(t.serial)}')">Supprimer</button></td></tr>`;}).join('')}</table>`:'<p class="note">Aucun tag enregistré.</p>';}catch(e){document.getElementById('tags_list').textContent='Erreur de lecture des tags';}}
 async function actionTag(action,serial,label){const password=document.getElementById('tag_password').value;if(!password){alert('Saisissez le mot de passe du compte delestage.');return;}try{const r=await fetch('/api/tags',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,serial,label,password})});const d=await r.json();if(!r.ok){alert(d.error||'Action refusée');return;}document.getElementById('tag_password').value='';document.getElementById('tag_serial').value='';document.getElementById('tag_label').value='';await chargerTags();}catch(e){alert('Erreur réseau : '+e.message);}}
 function ajouterTag(){actionTag('add',document.getElementById('tag_serial').value.trim(),document.getElementById('tag_label').value.trim());}
 function supprimerTag(serial){if(confirm('Supprimer le tag '+serial+' ?'))actionTag('delete',serial,'');}
+function lockSimulation(){simulationToken=null;document.getElementById('simulation_locked').style.display='block';document.getElementById('simulation_unlocked').style.display='none';}
+async function unlockSimulation(){const password=document.getElementById('simulation_password').value;const error=document.getElementById('simulation_auth_error');error.textContent='';if(!password){error.textContent='Saisissez le mot de passe.';return;}try{const r=await fetch('/api/simulation/unlock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password})});const d=await r.json();if(!r.ok){error.textContent=d.error||'Mot de passe invalide';return;}simulationToken=d.token;document.getElementById('simulation_password').value='';document.getElementById('simulation_locked').style.display='none';document.getElementById('simulation_unlocked').style.display='block';await refreshSimulationStatus();}catch(e){error.textContent='Erreur réseau : '+e.message;}}
+async function simulationFetch(path){const r=await fetch(path,{headers:{Authorization:'Bearer '+simulationToken},cache:'no-store'});if(r.status===401||r.status===403){lockSimulation();throw new Error('Session dashboard expirée. Reconnectez-vous.');}return r;}
+async function refreshSimulationStatus(){if(!simulationToken)return;try{const r=await simulationFetch('/api/simulation/status');const d=await r.json();if(!r.ok)throw new Error(d.error||'Erreur');document.getElementById('simulation_status').textContent=`État : ${d.state||'IDLE'}\nIP du PC : ${d.peer_ip||'aucune'}\nReconnexion restante : ${d.grace_remaining===null||d.grace_remaining===undefined?'—':Math.ceil(d.grace_remaining)+' s'}`;}catch(e){document.getElementById('simulation_status').textContent=e.message;}}
+async function downloadSimulationPack(){try{const r=await simulationFetch('/api/simulation/pack');if(!r.ok)throw new Error('Téléchargement refusé');const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Delestage-Simulation.py';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){document.getElementById('simulation_status').textContent=e.message;}}
 async function majSysTemp(){const box=document.getElementById('r2s_temps');if(!box)return;try{const r=await fetch('/api/sys',{cache:'no-store'});if(!r.ok){box.textContent='HTTP '+r.status;return;}const d=await r.json();if(!d.temps||!d.temps.length){box.textContent='Aucune sonde exposée';return;}box.innerHTML=d.temps.map(z=>{const col=z.c>=75?'#f87171':z.c>=60?'#fbbf24':'#4ade80';const lbl=esc(z.name.replace(/-thermal$/i,'').toUpperCase());return `<div style="display:flex;justify-content:space-between"><span>${lbl}</span><span style="color:${col}">${z.c.toFixed(1)} &deg;C</span></div>`;}).join('');}catch(e){box.textContent='Erreur lecture : '+e.message;}}
-setInterval(maj,1000);setInterval(majSysTemp,5000);maj();majSysTemp();chargerTags();
+setInterval(maj,1000);setInterval(()=>{if(latestData)renderWallboxPhotos(latestData);},250);setInterval(majSysTemp,5000);setInterval(()=>{if(simulationToken&&document.getElementById('simulation').classList.contains('active'))refreshSimulationStatus();},5000);maj();majSysTemp();chargerTags();
 </script></body></html>"""
 
 
@@ -65,13 +122,18 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def _response(self, status, body, content_type="application/json; charset=utf-8"):
+    def _response(self, status, body, content_type="application/json; charset=utf-8", headers=None):
         if isinstance(body, str):
             body = body.encode("utf-8")
+        headers = dict(headers or {})
+        cache_control = headers.pop("Cache-Control", "no-store")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache_control)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in headers.items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -80,9 +142,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def _read_json(self):
         length = int(self.headers.get("Content-Length", "0"))
-        if length <= 0 or length > 16384:
+        if length <= 0 or length > 32768:
             raise ValueError("Requête JSON invalide")
         return json.loads(self.rfile.read(length).decode("utf-8"))
+
+    def _simulation_token(self):
+        authorization = self.headers.get("Authorization", "")
+        token = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
+        if not SIMULATION_MANAGER.authorize(token):
+            self._json({"error": "Authentification dashboard requise"}, 401)
+            return None
+        return token
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
@@ -93,11 +163,51 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 self._json({})
             return
+        if path == "/api/goe-core.png":
+            try:
+                with open(GOE_IMAGE_FILE, "rb") as handle:
+                    self._response(
+                        200,
+                        handle.read(),
+                        "image/png",
+                        {"Cache-Control": "public, max-age=86400"},
+                    )
+            except OSError:
+                self._json({"error": "Image Go-e Core indisponible"}, 404)
+            return
         if path == "/api/tags":
             try:
                 self._json({"tags": TAG_STORE.all()})
             except Exception:
                 self._json({"error": "Lecture des tags impossible"}, 500)
+            return
+        if path == "/api/simulation/status":
+            token = self._simulation_token()
+            if token is None:
+                return
+            try:
+                self._json(SIMULATION_MANAGER.status(token))
+            except PermissionError:
+                self._json({"error": "Session dashboard expirée"}, 401)
+            except Exception:
+                self._json({"error": "Lecture de session impossible"}, 500)
+            return
+        if path == "/api/simulation/pack":
+            token = self._simulation_token()
+            if token is None:
+                return
+            try:
+                pack = SIMULATION_MANAGER.create_pack(token)
+                self._response(
+                    200,
+                    pack,
+                    "text/x-python; charset=utf-8",
+                    {"Content-Disposition": 'attachment; filename="Delestage-Simulation.py"'},
+                )
+            except PermissionError:
+                self._json({"error": "Session dashboard expirée"}, 401)
+            except Exception:
+                self._json({"error": "Génération du pack impossible"}, 500)
             return
         if path == "/api/trace_tail":
             try:
@@ -122,6 +232,9 @@ class Handler(BaseHTTPRequestHandler):
                 except (OSError, ValueError):
                     continue
             self._json({"temps": zones})
+            return
+        if path.startswith("/api/"):
+            self._json({"error": "Route inconnue"}, 404)
             return
         self._response(200, HTML, "text/html; charset=utf-8")
 
@@ -148,32 +261,55 @@ class Handler(BaseHTTPRequestHandler):
                 continue
 
     def do_POST(self):
-        if self.path.split("?", 1)[0] != "/api/tags":
-            self._json({"error": "Route inconnue"}, 404)
-            return
+        path = self.path.split("?", 1)[0]
         try:
             data = self._read_json()
-            action = data.get("action")
-            serial = str(data.get("serial", "")).lower()
-            password = data.get("password", "")
-            if not pam_auth.authenticate(password):
-                self._json({"error": "Mot de passe du compte delestage invalide"}, 403)
-                return
-            if action == "add":
-                item = TAG_STORE.add(serial, str(data.get("label", "")))
-                self._json({"ok": True, "tag": item})
-                return
-            if action == "delete":
-                if not TAG_STORE.delete(serial):
-                    self._json({"error": "Tag introuvable"}, 404)
-                    return
-                self._json({"ok": True})
-                return
-            self._json({"error": "Action inconnue"}, 400)
         except (ValueError, TypeError, json.JSONDecodeError) as exc:
             self._json({"error": str(exc)}, 400)
-        except OSError as exc:
-            self._json({"error": "Erreur de stockage : %s" % exc}, 500)
+            return
+        try:
+            if path == "/api/simulation/unlock":
+                token = SIMULATION_MANAGER.unlock(data.get("password", ""))
+                if token is None:
+                    self._json({"error": "Mot de passe du compte delestage invalide"}, 403)
+                    return
+                self._json({"token": token, "expires_in": int(SIMULATION_MANAGER.access_seconds)})
+                return
+            if path == "/api/simulation/agent":
+                result = SIMULATION_MANAGER.agent(
+                    data.get("action", ""),
+                    data.get("token", ""),
+                    self.client_address[0],
+                    data.get("payload"),
+                )
+                self._json(result)
+                return
+            if path == "/api/tags":
+                action = data.get("action")
+                serial = str(data.get("serial", "")).lower()
+                password = data.get("password", "")
+                if not pam_auth.authenticate(password):
+                    self._json({"error": "Mot de passe du compte delestage invalide"}, 403)
+                    return
+                if action == "add":
+                    item = TAG_STORE.add(serial, str(data.get("label", "")))
+                    self._json({"ok": True, "tag": item})
+                    return
+                if action == "delete":
+                    if not TAG_STORE.delete(serial):
+                        self._json({"error": "Tag introuvable"}, 404)
+                        return
+                    self._json({"ok": True})
+                    return
+                self._json({"error": "Action inconnue"}, 400)
+                return
+            self._json({"error": "Route inconnue"}, 404)
+        except SessionBusy as exc:
+            self._json({"error": str(exc)}, 409)
+        except PermissionError as exc:
+            self._json({"error": str(exc)}, 403)
+        except (ValueError, TypeError) as exc:
+            self._json({"error": str(exc)}, 400)
         except Exception:
             self._json({"error": "Authentification ou action impossible"}, 500)
 

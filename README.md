@@ -6,12 +6,15 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 
 - `delestage_bonvillars.py` : acquisition Modbus/HTTP, cycle de contrôle, écritures volatile, santé, NFC et traces.
 - `delestage_core.py` : moteur de décision pur et testable.
-- `dashboard_web.py` : tableau de bord HTTP, onglets Vue d'ensemble, Santé, Logs et Tags NFC.
-- `tag_store.py` : stockage persistant des tags dans `/opt/delestage/tags.json`.
-- `pam_auth.py` : authentification PAM du compte `delestage` pour les modifications des tags.
+- `dashboard_web.py` : tableau de bord HTTP avec les onglets Vue d'ensemble, Santé, Journaux, Tags NFC et Pack simulation.
+- `tag_store.py` : stockage persistant des tags et de leur historique par borne dans `/opt/delestage/tags.json`.
+- `pam_auth.py` : vérification du mot de passe du compte Linux `delestage` pour les modifications des tags et le téléchargement du pack.
+- `simulation_pack.py` : authentification du dashboard, génération du pack et session technicien unique avec heartbeats.
+- `simulation_client.py` : gabarit du client PC autonome avec GUI Tkinter, photo Go-e Core embarquée et heartbeats HTTP.
+- `goe_core.png` : photo utilisée par le dashboard et incorporée dans le pack généré.
 - `simu_bonvillars.py` : simulateur Modbus TCP limité à `127.0.0.1`.
 - `Deploy-Delestage.ps1` : sauvegarde Windows, déploiement et vérification syntaxique.
-- `test_delestage.py`, `test_integration.py` : tests unitaires et tests d'intégration.
+- `test_delestage.py`, `test_integration.py`, `test_dashboard.py`, `test_simulation_pack.py` : tests unitaires, HTTP et d'intégration.
 - `requirements.txt` : dépendance Python externe verrouillée.
 
 ## Dépendances
@@ -51,7 +54,7 @@ Les décisions utilisent un timestamp monotone passé explicitement à `allocate
 
 ## Déploiement depuis Windows PowerShell
 
-Le dépôt GitHub ne nécessite pas l'application GitHub sur le PC. Le script peut télécharger les six fichiers de production depuis la branche, puis sauvegarder le NanoPi avant toute écriture distante.
+Le dépôt GitHub ne nécessite pas l'application GitHub sur le PC. Le script peut télécharger les fichiers de production et la photo depuis la branche, puis sauvegarder le NanoPi avant toute écriture distante.
 
 Télécharger `Deploy-Delestage.ps1` depuis la page **Files changed** de la pull request et l'enregistrer dans `Downloads`, puis exécuter :
 
@@ -63,14 +66,14 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 Pour télécharger et exécuter le script en une seule ligne, sans application GitHub :
 
 ```powershell
-Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Oscar7601/delestage/refs/heads/vibe/delestage-v2-fea392/Deploy-Delestage.ps1" -UseBasicParsing -OutFile "$env:TEMP\Deploy-Delestage.ps1"; & "$env:TEMP\Deploy-Delestage.ps1"
+Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Oscar7601/delestage/refs/heads/vibe/simulation-pack-fea392/Deploy-Delestage.ps1" -UseBasicParsing -OutFile "$env:TEMP\Deploy-Delestage.ps1"; & "$env:TEMP\Deploy-Delestage.ps1"
 ```
 
 Le script utilise par défaut :
 
 - SSH : `delestage@192.168.50.1` ;
 - sauvegarde : `%USERPROFILE%\Desktop\NanoPi_Backup\sauvegarde_AAAAMMJJ_HHMMSS` ;
-- source GitHub : branche `vibe/delestage-v2-fea392`.
+- source GitHub : branche `vibe/simulation-pack-fea392`.
 
 Les mots de passe SSH sont demandés par OpenSSH ; aucun mot de passe n'est enregistré dans le script. La sauvegarde contient `/opt/delestage` et `/dev/shm`, avec `manifest.csv` et l'archive `nano_backup.tar.gz`.
 
@@ -136,3 +139,21 @@ Le fichier JSON optionnel `DELESTAGE_SIMU_SCENARIO` permet de faire varier les c
 ## Réseau
 
 Le dashboard utilise volontairement HTTP sur le réseau local isolé, sans HTTPS. Il écoute par défaut sur `192.168.50.1:80`. Le simulateur, lui, écoute exclusivement sur `127.0.0.1`.
+
+## Pack simulation et session technicien
+
+L'onglet **Pack simulation** reste verrouillé jusqu'à la saisie du mot de passe du compte Linux `delestage`. Le mot de passe est vérifié sur le NanoPi, transmis dans le corps d'une requête JSON et jamais journalisé ou enregistré. Une session dashboard temporaire permet ensuite de télécharger un fichier unique `Delestage-Simulation.py`.
+
+Le pack contient la GUI Tkinter, l'agent de session, la photo Go-e Core et un jeton d'enregistrement à usage unique. Il est autonome : aucun second fichier n'est nécessaire sur le PC. Les deux représentations de borne utilisent la photo avec 24 LED positionnées sur l'anneau blanc. Le PC contacte le NanoPi à l'adresse configurée dans le pack ; le NanoPi apprend l'IP source du PC à chaque connexion, sans IP fixe à préconfigurer. Seule une session est acceptée à la fois. Un second pack reçoit une réponse `409` tant que la session active ou la reprise n'est pas terminée.
+
+Le PC envoie un heartbeat toutes les 5 secondes. Pendant 120 secondes après le dernier heartbeat, la session peut reprendre ; après ce délai, elle passe en reprise de production. Le PC ne peut pas se déclarer lui-même `ACTIVE` : seule la confirmation du contrôleur NanoPi après mise des vraies bornes en Off doit faire passer la session à `ACTIVE`.
+
+**Limite de cette itération :** l'interface, l'authentification, le téléchargement et le transport de session sont implémentés et testés au niveau logiciel. La GUI Tkinter et le rendu visuel restent à valider sur le PC et le NanoPi. Le branchement du contrôleur `delestage_bonvillars.py` à cette session, la mise en Off des vraies bornes et la reprise effective ne sont pas encore câblés. Ne pas utiliser ce pack pour prétendre simuler ou piloter l'installation réelle avant cette intégration et une validation sur banc d'essai.
+
+Le pack ne contient ni mot de passe ni dépendance Python externe. Il utilise uniquement la bibliothèque standard et Tkinter. Les commandes et les animations des bornes dans sa GUI sont un aperçu visuel local ; elles ne sont pas des consignes envoyées aux vraies bornes.
+
+Pour exécuter le pack sur un PC Windows avec Python 3 et Tkinter, sans ouvrir de terminal :
+
+```powershell
+pyw -3 .\Delestage-Simulation.py
+```

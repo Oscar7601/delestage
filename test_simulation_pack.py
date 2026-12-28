@@ -1,0 +1,160 @@
+import ast
+import ast
+import base64
+import json
+import os
+import tempfile
+import unittest
+
+from simulation_pack import SessionBusy, SimulationPackManager
+from tag_store import TagStore
+
+
+class SimulationPackTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.state_file = os.path.join(self.directory.name, "session.json")
+        self.manager = SimulationPackManager(
+            state_file=self.state_file,
+            pack_path=os.path.join(os.path.dirname(__file__), "simulation_client.py"),
+            nano_host="192.168.50.1",
+            nano_port=8080,
+            authenticator=lambda password: password == "test-password",
+        )
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def unlock(self):
+        token = self.manager.unlock("test-password", now=100)
+        self.assertIsNotNone(token)
+        return token
+
+    def registration_token(self, pack):
+        tree = ast.parse(pack.decode("utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "REGISTRATION_TOKEN" for target in node.targets):
+                return ast.literal_eval(node.value)
+        self.fail("Jeton de pack introuvable")
+
+    def test_password_gate_and_pack_rendering(self):
+        self.assertIsNone(self.manager.unlock("wrong", now=100))
+        access = self.unlock()
+        self.assertTrue(self.manager.authorize(access, now=100))
+        self.assertFalse(self.manager.authorize("wrong", now=100))
+        with self.assertRaises(PermissionError):
+            self.manager.create_pack("wrong", now=100)
+        pack = self.manager.create_pack(access, now=100)
+        compile(pack, "Delestage-Simulation.py", "exec")
+        self.assertIn(b'NANOPI_HOST = "192.168.50.1"', pack)
+        self.assertIn(b"NANOPI_PORT = 8080", pack)
+        self.assertNotIn(b"test-password", pack)
+        registration = self.registration_token(pack)
+        with open(self.state_file, encoding="utf-8") as handle:
+            stored = handle.read()
+        self.assertNotIn(registration, stored)
+        self.assertNotIn("test-password", stored)
+
+    def test_pack_embeds_the_goe_photo(self):
+        access = self.unlock()
+        pack = self.manager.create_pack(access, now=100)
+        self.assertNotIn(b"__GOE_IMAGE_BASE64__", pack)
+        tree = ast.parse(pack.decode("utf-8"))
+        encoded = None
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "GOE_IMAGE_BASE64"
+                for target in node.targets
+            ):
+                encoded = ast.literal_eval(node.value)
+        self.assertIsNotNone(encoded)
+        with open(os.path.join(os.path.dirname(__file__), "goe_core.png"), "rb") as handle:
+            self.assertEqual(base64.b64decode(encoded), handle.read())
+
+    def test_single_session_start_ack_stop_and_recovery(self):
+        access = self.unlock()
+        first = self.registration_token(self.manager.create_pack(access, now=100))
+        second = self.registration_token(self.manager.create_pack(access, now=100))
+        registered = self.manager.agent("register", first, "192.168.50.60", now=101)
+        self.assertEqual(registered["state"], "READY")
+        session_id = registered["session_id"]
+        with self.assertRaises(SessionBusy):
+            self.manager.agent("register", second, "192.168.50.61", now=101)
+        heartbeat = self.manager.agent(
+            "heartbeat",
+            first,
+            "192.168.50.60",
+            {"intro": [1, 2, 3], "appt_a": [4, 5, 6], "appt_b": [0, 0, 0], "car": {"A": 2, "B": 1}},
+            now=102,
+        )
+        self.assertEqual(heartbeat["state"], "READY")
+        requested = self.manager.agent("start", first, "192.168.50.60", now=103)
+        self.assertEqual(requested["state"], "START_REQUESTED")
+        self.assertNotEqual(requested["state"], "ACTIVE")
+        active = self.manager.acknowledge_start(session_id, now=104)
+        self.assertEqual(active["state"], "ACTIVE")
+        stopped = self.manager.agent("stop", first, "192.168.50.60", now=105)
+        self.assertEqual(stopped["state"], "STOP_REQUESTED")
+        self.manager.complete_recovery(now=106)
+        reused = self.manager.agent("register", second, "192.168.50.61", now=107)
+        self.assertEqual(reused["state"], "READY")
+        self.assertNotEqual(reused["session_id"], session_id)
+
+    def test_grace_expiry_forces_recovery(self):
+        access = self.unlock()
+        token = self.registration_token(self.manager.create_pack(access, now=100))
+        self.manager.agent("register", token, "192.168.50.60", now=100)
+        self.manager.agent("start", token, "192.168.50.60", now=101)
+        self.assertEqual(self.manager.snapshot(now=222)["state"], "GRACE")
+        with self.assertRaises(PermissionError):
+            self.manager.agent("heartbeat", token, "192.168.50.60", now=222)
+        self.assertEqual(self.manager.snapshot(now=222)["state"], "RECOVERY")
+        self.manager.complete_recovery(now=223)
+        self.assertEqual(self.manager.snapshot(now=223)["state"], "IDLE")
+
+    def test_payload_validation(self):
+        access = self.unlock()
+        token = self.registration_token(self.manager.create_pack(access, now=100))
+        self.manager.agent("register", token, "192.168.50.60", now=100)
+        invalid_payloads = [
+            {"unknown": 1},
+            {"intro": [0, float("nan"), 0]},
+            {"appt_a": [-1, 0, 0]},
+            {"car": {"A": 9}},
+            {"nfc": {"wallbox": "C", "serial": "b1269277"}},
+        ]
+        for payload in invalid_payloads:
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                self.manager.agent("heartbeat", token, "192.168.50.60", payload, now=101)
+
+    def test_pending_pack_survives_dashboard_restart(self):
+        access = self.unlock()
+        token = self.registration_token(self.manager.create_pack(access, now=100))
+        restarted = SimulationPackManager(
+            state_file=self.state_file,
+            pack_path=self.manager.pack_path,
+            authenticator=self.manager.authenticator,
+        )
+        result = restarted.agent("register", token, "192.168.50.60", now=101)
+        self.assertEqual(result["state"], "READY")
+
+
+class TagHistoryTests(unittest.TestCase):
+    def test_history_is_recorded_per_wallbox_and_reloaded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "tags.json")
+            store = TagStore(path)
+            serial = "000000000000b1269277"
+            store.add(serial, "Voiture")
+            store.touch(serial, 123.0, wallbox="A")
+            store.touch(serial, 124.0, wallbox="B")
+            reloaded = TagStore(path).all()[0]
+            self.assertEqual(reloaded["last_used"], 124.0)
+            self.assertEqual(
+                reloaded["history"],
+                [{"wallbox": "A", "at": 123.0}, {"wallbox": "B", "at": 124.0}],
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
