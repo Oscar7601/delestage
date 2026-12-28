@@ -6,7 +6,7 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 
 - `delestage_bonvillars.py` : acquisition Modbus/HTTP, cycle de contrôle, écritures volatile, santé, NFC et traces.
 - `delestage_core.py` : moteur de décision pur et testable.
-- `dashboard_web.py` : tableau de bord HTTP avec Vue d'ensemble (jauges, photos Go-e Core, journaux et traces), Santé, Tags NFC et Pack simulation.
+- `dashboard_web.py` : tableau de bord HTTP avec Vue d'ensemble (jauges, photos Go-e Core, journaux et traces), Santé, Tags NFC et Mode simulation.
 - `tag_store.py` : stockage persistant des tags et de leur historique par borne dans `/opt/delestage/tags.json`.
 - `pam_auth.py` : vérification du mot de passe du compte Linux `delestage` pour les modifications des tags et le téléchargement du pack.
 - `simulation_pack.py` : authentification du dashboard, génération du pack et session technicien unique avec heartbeats.
@@ -27,10 +27,13 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 
 ## Vue d'ensemble, jauges et traces
 
-- Les photos Go-e Core et leurs 24 LED sont affichées dès le chargement, même si le contrôleur ne fournit pas encore de mesures ; elles passent alors en état « données indisponibles ».
+- Les photos Go-e Core et leurs 24 LED sont affichées dès le chargement, même si le contrôleur ne fournit pas encore de mesures. Chaque carte indique le mode monophasé/triphasé, les courants L1/L2/L3 mesurés et la consigne par phase de l'automate, avec des `--` lorsque ces données sont absentes.
+- L'onglet **Santé** regroupe la température du NanoPi (SoC) et l'état de connexion de l'onduleur SolarEdge, du Go-E Controller et des bornes Go-E Appt A/B, y compris lorsque le contrôleur est inactif.
+- Les lignes du bloc **Contrôle** et le badge global sont masqués lorsque aucune décision ou mesure n'est disponible, afin d'éviter des affichages `--` sans signification.
 - L'introduction générale utilise une échelle de 0 à 63 A avec des graduations tous les 10 A, une cible logicielle de 48 A et une limite physique de 50 A.
 - Chaque phase des appartements A et B utilise une échelle de 0 à 35 A avec des graduations tous les 5 A, une cible de 25 A et une limite de 32 A. La valeur de chaque phase est affichée à droite de sa jauge.
 - Les journaux sont regroupés sous la vue générale, dans **Journaux et traces**.
+- L'onglet **Tags NFC** sépare la gestion des tags de l'**historique des scans NFC**. L'historique peut être filtré par date, tag ou libellé et trié par date, tag ou libellé.
 - **Aperçu CSV — 60 dernières lignes** appelle `/api/trace_tail` : il montre l'en-tête et les 60 dernières lignes de la trace courante, sans les archives.
 - **Télécharger la trace complète CSV** appelle `/api/trace.csv` : il télécharge la trace courante et les archives CSV compressées. Les deux fonctions sont donc complémentaires et restent disponibles avec des libellés distincts.
 
@@ -174,9 +177,9 @@ Le fichier JSON optionnel `DELESTAGE_SIMU_SCENARIO` permet de faire varier les c
 
 Le dashboard utilise volontairement HTTP sur le réseau local isolé, sans HTTPS. Il écoute par défaut sur `192.168.50.1:80`. Le simulateur, lui, écoute exclusivement sur `127.0.0.1`.
 
-## Pack simulation et session technicien
+## Mode simulation et session technicien
 
-L'onglet **Pack simulation** reste verrouillé jusqu'à la saisie du mot de passe du compte Linux `delestage`. Le mot de passe est vérifié sur le NanoPi, transmis dans le corps d'une requête JSON et jamais journalisé ou enregistré. Une session dashboard temporaire permet ensuite de télécharger un fichier unique `Delestage-Simulation.py`.
+L'onglet **Mode simulation** demande le mot de passe du compte Linux `delestage`. Le bouton **Télécharger le pack** authentifie le technicien puis télécharge directement le fichier unique `Delestage-Simulation.py`. Le mot de passe est vérifié sur le NanoPi, transmis dans le corps d'une requête JSON et jamais journalisé ou enregistré. Après le téléchargement, le technicien lance le fichier sur son PC avec `pyw`.
 
 Le pack contient la GUI Tkinter, l'agent de session, la photo Go-e Core et un jeton d'enregistrement à usage unique. Il est autonome : aucun second fichier n'est nécessaire sur le PC. Les deux représentations de borne utilisent la photo avec 24 LED positionnées sur l'anneau blanc. Le PC contacte le NanoPi à l'adresse configurée dans le pack ; le NanoPi apprend l'IP source du PC à chaque connexion, sans IP fixe à préconfigurer. Seule une session est acceptée à la fois. Un second pack reçoit une réponse `409` tant que la session active ou la reprise n'est pas terminée.
 

@@ -58,14 +58,23 @@ class DashboardTests(unittest.TestCase):
         status, _, body = self.request("GET", "/")
         self.assertEqual(status, 200)
         text = body.decode("utf-8")
-        for label in ("Vue d'ensemble", "Santé", "Tags NFC", "Pack simulation", "Journaux et traces", "Aperçu CSV — 60 dernières lignes", "Télécharger la trace complète CSV"):
+        for label in ("Vue d'ensemble", "Santé", "Tags NFC", "Mode simulation", "Journaux et traces", "Aperçu CSV — 60 dernières lignes", "Télécharger la trace complète CSV", "Télécharger le pack", "Historique des scans NFC"):
             self.assertIn(label, text)
         self.assertNotIn("showTab('logs'", text)
-        self.assertIn("renderGauges({});renderWallboxPhotos({});", text)
+        self.assertNotIn("Déverrouiller", text)
+        self.assertIn("downloadSimulationPackAfterAuth", text)
+        self.assertIn('id="mode" class="badge" style="display:none"', text)
+        self.assertIn('id="wall_a" class="note" style="display:none"', text)
+        self.assertIn('id="wall_b" class="note" style="display:none"', text)
+        self.assertIn("renderGauges({});renderWallboxPhotos({});renderHealth({});", text)
         self.assertIn("[{name:'A'},{name:'B'}]", text)
         self.assertIn('/api/goe-core.png', text)
         self.assertIn("value,63,48,50,10", text)
         self.assertIn("value,35,25,32,5", text)
+        for element_id in ("r2s_temps", "health_grid", "tags_manage", "tags_history", "tag_history_filter", "tag_history_date", "tag_history_sort", "control_unavailable", "control_details"):
+            self.assertIn(f'id="{element_id}"', text)
+        for device in ("Onduleur SolarEdge", "Go-E Controller", "Borne Go-E Appt"):
+            self.assertIn(device, text)
         status, _, _ = self.request("POST", "/api/simulation/unlock", {"password": "wrong"})
         self.assertEqual(status, 403)
         status, _, _ = self.request("GET", "/api/simulation/pack")
