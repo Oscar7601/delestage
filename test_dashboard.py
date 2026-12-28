@@ -1,10 +1,11 @@
-import http.client
+import gzip
 import http.client
 import json
 import os
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 import dashboard_web
 from simulation_pack import SimulationPackManager
@@ -56,8 +57,15 @@ class DashboardTests(unittest.TestCase):
     def test_tabs_and_password_protected_pack_download(self):
         status, _, body = self.request("GET", "/")
         self.assertEqual(status, 200)
-        for label in ("Vue d'ensemble", "Santé", "Journaux", "Tags NFC", "Pack simulation"):
-            self.assertIn(label.encode("utf-8"), body)
+        text = body.decode("utf-8")
+        for label in ("Vue d'ensemble", "Santé", "Tags NFC", "Pack simulation", "Journaux et traces", "Aperçu CSV — 60 dernières lignes", "Télécharger la trace complète CSV"):
+            self.assertIn(label, text)
+        self.assertNotIn("showTab('logs'", text)
+        self.assertIn("renderGauges({});renderWallboxPhotos({});", text)
+        self.assertIn("[{name:'A'},{name:'B'}]", text)
+        self.assertIn('/api/goe-core.png', text)
+        self.assertIn("value,63,48,50,10", text)
+        self.assertIn("value,35,25,32,5", text)
         status, _, _ = self.request("POST", "/api/simulation/unlock", {"password": "wrong"})
         self.assertEqual(status, 403)
         status, _, _ = self.request("GET", "/api/simulation/pack")
@@ -73,6 +81,23 @@ class DashboardTests(unittest.TestCase):
         status, _, body = self.request("GET", "/api/simulation/status", token=access)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["state"], "IDLE")
+
+    def test_csv_preview_and_full_download_are_distinct(self):
+        with tempfile.TemporaryDirectory() as directory:
+            current = os.path.join(directory, "trace_courante.csv")
+            with open(current, "w", encoding="utf-8") as handle:
+                handle.write("ts,current\n2026-01-01,new\n")
+            with gzip.open(os.path.join(directory, "trace_2026-01-01.csv.gz"), "wt", encoding="utf-8") as handle:
+                handle.write("ts,current\n2025-12-31,archive\n")
+            with mock.patch.object(dashboard_web, "TRACE_DIR", directory), mock.patch.object(dashboard_web, "TRACE_COURANTE", current):
+                status, _, preview = self.request("GET", "/api/trace_tail")
+                self.assertEqual(status, 200)
+                self.assertIn(b"new", preview)
+                self.assertNotIn(b"archive", preview)
+                status, _, complete = self.request("GET", "/api/trace.csv")
+                self.assertEqual(status, 200)
+                self.assertIn(b"new", complete)
+                self.assertIn(b"archive", complete)
 
     def test_goe_photo_route_and_embedded_pack(self):
         status, headers, body = self.request("GET", "/api/goe-core.png")

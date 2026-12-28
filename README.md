@@ -6,7 +6,7 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 
 - `delestage_bonvillars.py` : acquisition Modbus/HTTP, cycle de contrôle, écritures volatile, santé, NFC et traces.
 - `delestage_core.py` : moteur de décision pur et testable.
-- `dashboard_web.py` : tableau de bord HTTP avec les onglets Vue d'ensemble, Santé, Journaux, Tags NFC et Pack simulation.
+- `dashboard_web.py` : tableau de bord HTTP avec Vue d'ensemble (jauges, photos Go-e Core, journaux et traces), Santé, Tags NFC et Pack simulation.
 - `tag_store.py` : stockage persistant des tags et de leur historique par borne dans `/opt/delestage/tags.json`.
 - `pam_auth.py` : vérification du mot de passe du compte Linux `delestage` pour les modifications des tags et le téléchargement du pack.
 - `simulation_pack.py` : authentification du dashboard, génération du pack et session technicien unique avec heartbeats.
@@ -24,6 +24,15 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 - `urllib.request` et `http.server` pour HTTP ; la bibliothèque `requests` n'est pas utilisée.
 - PAM via la bibliothèque système `libpam.so.0` pour l'authentification du compte `delestage`.
 - Aucune installation de paquet n'est réalisée automatiquement sur le NanoPi isolé.
+
+## Vue d'ensemble, jauges et traces
+
+- Les photos Go-e Core et leurs 24 LED sont affichées dès le chargement, même si le contrôleur ne fournit pas encore de mesures ; elles passent alors en état « données indisponibles ».
+- L'introduction générale utilise une échelle de 0 à 63 A avec des graduations tous les 10 A, une cible logicielle de 48 A et une limite physique de 50 A.
+- Chaque phase des appartements A et B utilise une échelle de 0 à 35 A avec des graduations tous les 5 A, une cible de 25 A et une limite de 32 A. La valeur de chaque phase est affichée à droite de sa jauge.
+- Les journaux sont regroupés sous la vue générale, dans **Journaux et traces**.
+- **Aperçu CSV — 60 dernières lignes** appelle `/api/trace_tail` : il montre l'en-tête et les 60 dernières lignes de la trace courante, sans les archives.
+- **Télécharger la trace complète CSV** appelle `/api/trace.csv` : il télécharge la trace courante et les archives CSV compressées. Les deux fonctions sont donc complémentaires et restent disponibles avec des libellés distincts.
 
 ## Limites et règles de commande
 
