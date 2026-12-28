@@ -27,7 +27,8 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 
 ## Vue d'ensemble, jauges et traces
 
-- Les photos Go-e Core et leurs 24 LED sont affichées dès le chargement, même si le contrôleur ne fournit pas encore de mesures. Chaque carte indique le mode monophasé/triphasé, les courants L1/L2/L3 mesurés et la consigne par phase de l'automate, avec des `--` lorsque ces données sont absentes.
+- Les photos Go-e Core et leurs 24 LED sont affichées dès le chargement, avec la photo à droite et des informations agrandies à gauche. Chaque carte indique le statut (Hors-ligne, OFF, En attente, En charge Normal ou Autoconsommation), le mode monophasé/triphasé, les courants L1/L2/L3 mesurés et la consigne par phase de l'automate.
+- Les cartes de jauges ne s'étirent plus à la hauteur de la rangée et leurs valeurs sont placées immédiatement à droite des jauges, avec des espacements verticaux réduits.
 - L'onglet **Santé** regroupe la température du NanoPi (SoC) et l'état de connexion de l'onduleur SolarEdge, du Go-E Controller et des bornes Go-E Appt A/B, y compris lorsque le contrôleur est inactif.
 - Les lignes du bloc **Contrôle** et le badge global sont masqués lorsque aucune décision ou mesure n'est disponible, afin d'éviter des affichages `--` sans signification.
 - L'introduction générale utilise une échelle de 0 à 63 A avec des graduations tous les 10 A, une cible logicielle de 48 A et une limite physique de 50 A.
@@ -179,7 +180,9 @@ Le dashboard utilise volontairement HTTP sur le réseau local isolé, sans HTTPS
 
 ## Mode simulation et session technicien
 
-L'onglet **Mode simulation** demande le mot de passe du compte Linux `delestage`. Le bouton **Télécharger le pack** authentifie le technicien puis télécharge directement le fichier unique `Delestage-Simulation.py`. Le mot de passe est vérifié sur le NanoPi, transmis dans le corps d'une requête JSON et jamais journalisé ou enregistré. Après le téléchargement, le technicien lance le fichier sur son PC avec `pyw`.
+L'onglet **Mode simulation** demande le mot de passe du compte Linux `delestage`. Le bouton **Télécharger le pack** authentifie le technicien puis télécharge directement le fichier unique `Delestage-Simulation.py`. Le mot de passe est vérifié sur le NanoPi, transmis dans le corps d'une requête JSON et jamais journalisé ou enregistré.
+
+Le technicien lance ensuite le fichier **`Delestage-Simulation.py`** sur son PC. Un double-clic peut suffire si Windows l'associe à `pythonw.exe`. Sinon, la commande PowerShell `pyw -3 .\Delestage-Simulation.py` lance la GUI sans ouvrir de terminal : `pyw` est le lanceur Python pour applications graphiques et `-3` sélectionne Python 3.
 
 Le pack contient la GUI Tkinter, l'agent de session, la photo Go-e Core et un jeton d'enregistrement à usage unique. Il est autonome : aucun second fichier n'est nécessaire sur le PC. Les deux représentations de borne utilisent la photo avec 24 LED positionnées sur l'anneau blanc. Le PC contacte le NanoPi à l'adresse configurée dans le pack ; le NanoPi apprend l'IP source du PC à chaque connexion, sans IP fixe à préconfigurer. Seule une session est acceptée à la fois. Un second pack reçoit une réponse `409` tant que la session active ou la reprise n'est pas terminée.
 

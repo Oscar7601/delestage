@@ -63,6 +63,11 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("showTab('logs'", text)
         self.assertNotIn("Déverrouiller", text)
         self.assertIn("downloadSimulationPackAfterAuth", text)
+        self.assertIn("wallboxStatus", text)
+        for status in ("Hors-ligne", "OFF (recharge interdite)", "En attente", "En charge (Normal)", "En charge (Autoconsommation)"):
+            self.assertIn(status, text)
+        self.assertNotIn("Les journaux et les traces sont regroupés ci-dessous.", text)
+        self.assertIn("<strong>Delestage-Simulation.py</strong>", text)
         self.assertIn('id="mode" class="badge" style="display:none"', text)
         self.assertIn('id="wall_a" class="note" style="display:none"', text)
         self.assertIn('id="wall_b" class="note" style="display:none"', text)
