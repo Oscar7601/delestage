@@ -38,6 +38,7 @@ function Invoke-RemoteScript {
         [string[]]$Arguments
     )
     $command = "bash -s -- $($Arguments -join ' ')"
+    $Script = $Script.Replace("`r", "")
     $output = $Script | & ssh "${NanoUser}@${NanoHost}" $command
     if ($LASTEXITCODE -ne 0) {
         throw "Échec de la commande distante (code $LASTEXITCODE) : $output"
@@ -106,6 +107,7 @@ fi
 :
 '@
 
+$preflightScript = $preflightScript.Replace("`r", "")
 $preflightOutput = $preflightScript | & ssh "${NanoUser}@${NanoHost}" "bash -s -- $DashboardPort"
 $preflightCode = $LASTEXITCODE
 if ($preflightCode -ne 0) {
