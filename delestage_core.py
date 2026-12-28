@@ -158,6 +158,7 @@ class WallboxState:
             "eligible": self.eligible_at(now),
             "ramp_eligible": self.ramp_eligible_at(now),
             "currents": [round(value, 2) for value in self.currents],
+            "power_kw": round(sum(self.currents) * 230.0 / 1000.0, 3) if self.current_valid else None,
             "current_valid": self.current_valid,
             "mode": self.mode,
             "setpoint": self.setpoint.as_dict(),

@@ -27,10 +27,11 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 
 ## Vue d'ensemble, jauges et traces
 
-- Les photos Go-e Core et leurs 24 LED sont affichées dès le chargement, avec une photo agrandie à droite et des informations alignées en haut à gauche. Chaque carte indique le statut (Hors-ligne, OFF, En attente, En charge Normal ou Autoconsommation), le mode monophasé/triphasé, les courants L1/L2/L3 mesurés et la consigne par phase de l'automate.
-- La première rangée a des cartes de hauteur égale et des libellés courts pour les phases en monophasé. Sur grand écran, les deux bornes et le bloc Journaux et traces occupent la deuxième rangée. Les valeurs des jauges restent à droite avec des espacements verticaux réduits.
+- Les photos Go-e Core et leurs 24 LED sont affichées dès le chargement, avec une photo agrandie à droite et des informations alignées en haut à gauche. Chaque carte indique en première ligne le statut (Hors-ligne, Off, En attente, En charge Normal ou Autoconsommation), puis le mode monophasé/triphasé, le mode automate, la santé, les courants L1/L2/L3 mesurés, la consigne par phase et la puissance en kW.
+- En Off, le quadrant supérieur droit respire bleu sur un cycle de 4 secondes ; en Neutral, il est bleu fixe. En charge, un arc de 1/8 de tour tourne dans le sens horaire en monophasé, ou trois arcs déphasés d'un tiers de tour en triphasé, avec une vitesse proportionnelle au courant mesuré.
+- La première rangée a des cartes de hauteur égale et des libellés courts pour les phases en monophasé. Sur grand écran, les deux bornes et le bloc Journaux et traces occupent la deuxième rangée. Les valeurs des jauges restent à droite avec des espacements verticaux réduits. Le remplissage bleu représente le courant mesuré sur les jauges de l'introduction générale comme sur celles des appartements A et B.
 - L'onglet **Santé** regroupe la température du NanoPi (SoC) et l'état de connexion de l'onduleur SolarEdge, du Go-E Controller et des bornes Go-E Appt A/B, y compris lorsque le contrôleur est inactif.
-- Les lignes du bloc **Contrôle** et le badge global sont masqués lorsque aucune décision ou mesure n'est disponible, afin d'éviter des affichages `--` sans signification.
+- Les lignes du bloc **Contrôle** sont masquées lorsque aucune décision n'est disponible. La pastille de mode à côté du titre affiche ACTIF, SIMULATION ou INDISPONIBLE avec une taille adaptée au titre.
 - L'introduction générale utilise une échelle de 0 à 63 A avec des graduations tous les 10 A, une cible logicielle de 48 A et une limite physique de 50 A.
 - Chaque phase des appartements A et B utilise une échelle de 0 à 35 A avec des graduations tous les 5 A, une cible de 25 A et une limite de 32 A. La valeur de chaque phase est affichée à droite de sa jauge.
 - Les journaux sont regroupés sous la vue générale, dans **Journaux et traces**.
@@ -61,6 +62,13 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 - Mode mixte Normal/Autoconsommation : maximiser d'abord la puissance de la borne Normal, puis préserver sa phase, puis optimiser la borne en Autoconsommation tout en respectant l'objectif 0 A sur ses phases actives.
 - Deux bornes en Autoconsommation : maximiser le nombre de bornes actives, égaliser les consommations totales des appartements sur la phase la plus contrainte, puis minimiser les changements et maximiser la puissance.
 - Toute candidate qui viole une limite de sécurité est écartée avant ces scores.
+
+## Stabilité mémoire
+
+- Les journaux du dashboard sont conservés dans un `deque` limité à 300 lignes.
+- Les traces sont fermées et compressées chaque heure ; au maximum 72 archives horaires sont conservées, au lieu d'une croissance illimitée.
+- L'historique NFC détaillé est limité à 100 scans par tag, tandis que le compteur total de lectures reste persistant.
+- Ces limites bornent les structures qui peuvent croître sans contrôle, mais ne remplacent pas un essai de longue durée pour détecter une fuite mémoire éventuelle.
 
 ## Horloge et performance
 

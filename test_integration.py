@@ -114,10 +114,17 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(dashboard["version"], c.VERSION)
         self.assertEqual(dashboard["cycle_duration_s"], 2.5)
         self.assertTrue(dashboard["cycle_late"])
+        self.assertEqual(states["A"].as_dict(10.0)["power_kw"], 0.0)
+        states["A"].currents = [6.0, 0.0, 0.0]
+        self.assertEqual(states["A"].as_dict(10.0)["power_kw"], 1.38)
         row = app.trace_row("TEST", data, states, allocation, 10.0, cycle_duration=2.5)
         self.assertEqual(row["version"], c.VERSION)
         self.assertEqual(row["cycle_duration_s"], 2.5)
         self.assertEqual(row["cycle_late"], 1)
+
+    def test_runtime_buffers_are_bounded(self):
+        self.assertEqual(app.DASH_LOGS.maxlen, 300)
+        self.assertEqual(app.TRACE_ARCHIVES_MAX, 72)
 
     def test_registered_tag_activates_auto_without_toggle(self):
         with tempfile.TemporaryDirectory() as directory:

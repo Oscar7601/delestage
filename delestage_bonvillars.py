@@ -67,6 +67,7 @@ TRACE_DIR = os.environ.get("DELESTAGE_TRACE_DIR", "/dev/shm")
 TRACE_COURANTE = os.path.join(TRACE_DIR, "trace_courante.csv")
 STATE_FILE = os.environ.get("DELESTAGE_STATE", "/dev/shm/etat_temps_reel.json")
 TAGS_FILE = os.environ.get("DELESTAGE_TAGS", "/opt/delestage/tags.json")
+TRACE_ARCHIVES_MAX = 72
 TRACE_HEADER = [
     "ts_iso", "version", "mode", "intro_l1", "intro_l2", "intro_l3",
     "appt_a_l1", "appt_a_l2", "appt_a_l3", "appt_b_l1", "appt_b_l2", "appt_b_l3",
@@ -190,7 +191,7 @@ class TraceWriter:
             for name in os.listdir(os.path.dirname(self.path))
             if name.startswith("trace_") and name.endswith(".csv.gz")
         )
-        for old in archives[:-72]:
+        for old in archives[:-TRACE_ARCHIVES_MAX]:
             try:
                 os.unlink(old)
             except OSError:
@@ -506,7 +507,7 @@ def trace_row(mode_label, measurements, states, allocation, now, health_se=None,
 
 
 def main():
-    mode_label = "MODE SIMULATION" if MODE_SIMU else "ACTIF"
+    mode_label = "SIMULATION" if MODE_SIMU else "ACTIF"
     logging.info("Démarrage du délestage [%s] version %s", mode_label, VERSION)
     try:
         os.makedirs(TRACE_DIR, exist_ok=True)
