@@ -123,14 +123,28 @@ class TagStore:
             self._local_lock.release()
             raise
 
-    def all(self):
-        handle = self._locked()
+    def _read_locked(self):
+        self._local_lock.acquire()
+        handle = None
         try:
+            try:
+                handle = open(self.lock_path, "r", encoding="utf-8")
+                fcntl.flock(handle.fileno(), fcntl.LOCK_SH)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                if handle is not None:
+                    handle.close()
+                    handle = None
             return self._read_unlocked()["tags"]
         finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-            handle.close()
+            if handle is not None:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                handle.close()
             self._local_lock.release()
+
+    def all(self):
+        return self._read_locked()
 
     def find(self, serial):
         try:

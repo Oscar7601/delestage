@@ -61,7 +61,8 @@ New-Item -ItemType Directory -Path $backupFiles -Force | Out-Null
 New-Item -ItemType Directory -Path $stageTarget -Force | Out-Null
 
 Write-Host "1/6 Sauvegarde distante de /opt/delestage et /dev/shm..."
-Invoke-Checked -FilePath "ssh" -Arguments @("${NanoUser}@${NanoHost}", "cd / && tar -czf $remoteBackup --exclude='dev/shm/trace*' --exclude='dev/shm/etat_temps_reel.json' --exclude='dev/shm/delestage_simulation_session.json' opt/delestage dev/shm etc/systemd/system/dashboard.service etc/systemd/system/dashboard.service.d")
+$remoteBackupCommand = "cd / && tar -czf $remoteBackup --exclude='dev/shm/trace*' --exclude='dev/shm/etat_temps_reel.json' --exclude='dev/shm/delestage_simulation_session.json' opt/delestage dev/shm etc/systemd/system/dashboard.service etc/systemd/system/dashboard.service.d etc/systemd/system/delestage.service" + ' $(if [ -d etc/systemd/system/delestage.service.d ]; then echo etc/systemd/system/delestage.service.d; fi)'
+Invoke-Checked -FilePath "ssh" -Arguments @("${NanoUser}@${NanoHost}", $remoteBackupCommand)
 Invoke-Checked -FilePath "scp" -Arguments @("${NanoUser}@${NanoHost}:$remoteBackup", $localBackup)
 & ssh "${NanoUser}@${NanoHost}" "rm -f $remoteBackup"
 
@@ -115,8 +116,8 @@ Invoke-Checked -FilePath "ssh" -Arguments @("${NanoUser}@${NanoHost}", $remoteCh
 if (-not $SkipTagsConfiguration) {
     $tagsConf = "[Service]`nReadWritePaths=/opt/delestage`n"
     $tagsConfB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($tagsConf))
-    $remoteConfigure = "echo $tagsConfB64 | base64 -d > /tmp/delestage-zz-tags.conf && sudo install -D -m 644 /tmp/delestage-zz-tags.conf /etc/systemd/system/dashboard.service.d/zz-tags.conf && sudo systemctl daemon-reload && rm -f /tmp/delestage-zz-tags.conf"
-    Write-Host "6/6 Autorisation d'écriture des tags NFC..."
+    $remoteConfigure = "echo $tagsConfB64 | base64 -d > /tmp/delestage-zz-tags.conf && sudo install -D -m 644 /tmp/delestage-zz-tags.conf /etc/systemd/system/dashboard.service.d/zz-tags.conf && sudo install -D -m 644 /tmp/delestage-zz-tags.conf /etc/systemd/system/delestage.service.d/zz-tags.conf && sudo systemctl daemon-reload && rm -f /tmp/delestage-zz-tags.conf"
+    Write-Host "6/6 Autorisation d'écriture des tags NFC sur les deux services..."
     Invoke-Checked -FilePath "ssh" -Arguments @("-t", "${NanoUser}@${NanoHost}", $remoteConfigure)
 }
 Write-Host "Déploiement terminé. Aucun service n'a été redémarré."

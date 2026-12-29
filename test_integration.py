@@ -68,6 +68,22 @@ class TagStoreTests(unittest.TestCase):
             with self.assertRaises(Exception):
                 store.add("000000000000b1998f77")
 
+    def test_reads_do_not_require_a_writable_lock_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "tags.json")
+            store = TagStore(path)
+            serial = "b1269277" + "0" * 12
+            store.add(serial)
+            real_open = open
+
+            def read_only_open(file, mode="r", *args, **kwargs):
+                if str(file).endswith(".lock") and "a" in mode:
+                    raise OSError(30, "Read-only file system")
+                return real_open(file, mode, *args, **kwargs)
+
+            with mock.patch("builtins.open", side_effect=read_only_open):
+                self.assertEqual(store.all()[0]["serial"], serial)
+
 
 @unittest.skipIf(app is None, "pymodbus non installé")
 class IntegrationTests(unittest.TestCase):
@@ -539,6 +555,36 @@ class IntegrationTests(unittest.TestCase):
             self.assertFalse(state.last_scan_known)
             self.assertEqual(state.as_dict()["last_scan_serial"], serial)
 
+    def test_nfc_prefill_survives_read_only_tag_storage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TagStore(os.path.join(directory, "tags.json"))
+            serial = "aaaaaaaaaaaaaaaaaaaa"
+            state = c.WallboxState("A", car_state=2)
+            state.nfc_initialized = True
+            state.last_rfid = "0" * 20
+            state.actual = {"rfid": serial}
+            with mock.patch.object(store, "find", side_effect=OSError(30, "Read-only file system")), mock.patch.object(app, "http_lrr", return_value=(False, None)):
+                app.process_nfc(state, "127.0.0.1", store, 11.0, wall_now=100.0)
+            self.assertEqual(state.last_scan_serial, serial)
+            self.assertEqual(state.last_scan_at, 100.0)
+            self.assertFalse(state.last_scan_known)
+            self.assertEqual(state.mode, c.NORMAL)
+
+    def test_known_nfc_scan_survives_read_only_history_update(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TagStore(os.path.join(directory, "tags.json"))
+            serial = "aaaaaaaaaaaaaaaaaaaa"
+            store.add(serial)
+            state = c.WallboxState("A", car_state=2)
+            state.nfc_initialized = True
+            state.last_rfid = "0" * 20
+            state.actual = {"rfid": serial}
+            with mock.patch.object(store, "touch", side_effect=OSError(30, "Read-only file system")), mock.patch.object(app, "http_lrr", return_value=(True, 1)):
+                app.process_nfc(state, "127.0.0.1", store, 11.0, wall_now=100.0)
+            self.assertEqual(state.last_scan_serial, serial)
+            self.assertTrue(state.last_scan_known)
+            self.assertEqual(state.mode, c.AUTOCONSOMMATION)
+
     def test_recovery_does_not_block_verified_wallbox_when_other_is_unreachable(self):
         class FailingClient(FakeClient):
             def read_holding_registers(self, address, count=1, slave=1):
@@ -573,6 +619,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(dashboard["version"], c.VERSION)
         self.assertEqual(dashboard["cycle_duration_s"], 2.5)
         self.assertTrue(dashboard["cycle_late"])
+        self.assertEqual(dashboard["available_phases"], [48.0, 48.0, 48.0])
         self.assertEqual(states["A"].as_dict(10.0)["power_kw"], 0.0)
         states["A"].currents = [6.0, 0.0, 0.0]
         self.assertEqual(states["A"].as_dict(10.0)["power_kw"], 1.38)

@@ -440,9 +440,16 @@ def handle_nfc_scan(state, rfid, tag_store, wall_now):
     if not serial or set(serial) == {"0"}:
         return
     when = time.time() if wall_now is None else wall_now
-    item = tag_store.find(serial)
     state.last_scan_serial = serial
     state.last_scan_at = when
+    state.last_scan_known = False
+    try:
+        item = tag_store.find(serial)
+    except OSError as exc:
+        state.pending_auto_tag = None
+        state.pending_auto_since = None
+        logging.warning("Lecture du stockage NFC borne %s impossible : %s", state.name, exc)
+        return
     state.last_scan_known = item is not None
     if item is None:
         state.pending_auto_tag = None
@@ -451,7 +458,10 @@ def handle_nfc_scan(state, rfid, tag_store, wall_now):
         return
     state.last_tag = serial
     state.last_tag_scan = when
-    tag_store.touch(serial, when, wallbox=state.name)
+    try:
+        tag_store.touch(serial, when, wallbox=state.name)
+    except OSError as exc:
+        logging.warning("Historique NFC borne %s non mis à jour : %s", state.name, exc)
     if not state.car_present:
         state.pending_auto_tag = serial
         state.pending_auto_since = when
@@ -473,7 +483,12 @@ def activate_pending_nfc(state, tag_store, wall_now):
         return False
     if not state.car_present:
         return False
-    if tag_store.find(serial) is None:
+    try:
+        known = tag_store.find(serial) is not None
+    except OSError as exc:
+        logging.warning("Lecture du stockage NFC borne %s impossible : %s", state.name, exc)
+        return False
+    if not known:
         state.pending_auto_tag = None
         state.pending_auto_since = None
         return False
@@ -505,7 +520,11 @@ def process_nfc(state, ip, tag_store, now, wall_now=None, http_poll=True):
             serial = str(rfid).lower()
             state.last_scan_serial = serial
             state.last_scan_at = when
-            state.last_scan_known = tag_store.find(serial) is not None
+            state.last_scan_known = False
+            try:
+                state.last_scan_known = tag_store.find(serial) is not None
+            except OSError as exc:
+                logging.warning("Lecture du stockage NFC borne %s impossible : %s", state.name, exc)
         return
     lrr_event = (
         previous_lrr is not None and lrr is not None and previous_lrr != lrr
@@ -945,6 +964,7 @@ def dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mo
         "health_se_detail": simulation_health_detail() if simulation else (health_se.as_dict(now) if health_se else None),
         "health_ctrl_detail": simulation_health_detail() if simulation else (health_ctrl.as_dict(now) if health_ctrl else None),
         "ramp_turn": allocation.ramp_turn,
+        "available_phases": [round(max(0.0, value), 2) for value in allocation.free_intro],
         "constrained": allocation.constrained,
         "reason": allocation.reason,
         "fallback": allocation.fallback,
