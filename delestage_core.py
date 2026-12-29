@@ -266,9 +266,9 @@ def next_ramp_turn(states, previous_turn=None, now=None):
 
 
 def ramp_increment(free_envelope, current_amp):
-    increment = int(math.floor(max(0.0, free_envelope) * PART_MONTEE))
-    if increment < 1:
+    if free_envelope < 1.0:
         return 0
+    increment = max(1, int(math.floor(free_envelope * PART_MONTEE)))
     return min(increment, MAX_CHARGE_A - current_amp)
 
 

@@ -94,7 +94,9 @@ class RampTests(unittest.TestCase):
 
     def test_increment_uses_quarter_and_minimum(self):
         self.assertEqual(c.ramp_increment(20, 6), 5)
-        self.assertEqual(c.ramp_increment(3.9, 6), 0)
+        self.assertEqual(c.ramp_increment(0.9, 6), 0)
+        self.assertEqual(c.ramp_increment(1, 6), 1)
+        self.assertEqual(c.ramp_increment(3.9, 6), 1)
         self.assertEqual(c.ramp_increment(4, 6), 1)
         self.assertEqual(c.ramp_increment(100, 15), 1)
 

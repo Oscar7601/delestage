@@ -215,6 +215,31 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(allocation.setpoints["B"].amp, 12)
         self.assertEqual(display.appt_b, [25.0, 25.0, 25.0])
 
+    def test_simulation_ramp_uses_remaining_apartment_margin(self):
+        payload = {
+            "intro": [0, 0, 0],
+            "appt_a": [8, 3, 10],
+            "appt_b": [3, 6, 4.5],
+            "car": {"A": 2, "B": 2},
+            "phases": {"A": 3, "B": 3},
+            "request": {"A": 16, "B": 16},
+        }
+        states = {"A": c.WallboxState("A", car_state=2), "B": c.WallboxState("B", car_state=2)}
+        previous_turn = None
+        for cycle in range(17):
+            base = app.simulation_measurements(payload)
+            app.prepare_simulation_states(states, payload, float(cycle))
+
+            def allocate_fn(measurements, now):
+                return c.allocate(states, measurements, previous_turn, now=now)
+
+            allocation, display = app.allocate_simulation_cycle(
+                states, base, payload, float(cycle + 1), allocate_fn
+            )
+            previous_turn = allocation.ramp_turn
+        self.assertEqual(states["A"].currents, [15.0, 15.0, 15.0])
+        self.assertEqual(display.appt_a, [23.0, 18.0, 25.0])
+
     def test_simulation_monophase_transition_does_not_stick_at_minimum(self):
         payload = {
             "intro": [13, 13, 13],

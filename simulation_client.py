@@ -20,7 +20,7 @@ DATA_URL = "http://%s:%s/api/data" % (NANOPI_HOST, NANOPI_PORT)
 
 GOE_IMAGE_WIDTH = 800
 GOE_IMAGE_HEIGHT = 1280
-GOE_PHOTO_SUBSAMPLE = 3
+GOE_PHOTO_SUBSAMPLE = 4
 GOE_RING_CENTER_X = 399.3186570662448
 GOE_RING_CENTER_Y = 868.5275352648889
 GOE_RING_RADIUS = 272.443792665552
@@ -138,7 +138,7 @@ def load_goe_photo():
 
 class GoECoreWidget(ttk.Frame):
     def __init__(self, parent, nom_borne):
-        super().__init__(parent)
+        super().__init__(parent, style="Card.TFrame")
         self.nom_borne = nom_borne
         self._last_info = None
         self._last_leds = ["#2b303a"] * GOE_LED_COUNT
@@ -458,6 +458,16 @@ class SimulationApp:
             darkcolor=BORDER,
         )
         style.configure("TLabelframe.Label", background=BG, foreground=TEXT)
+        style.configure("Card.TFrame", background=CARD)
+        style.configure("Card.TLabel", background=CARD, foreground=TEXT)
+        style.configure(
+            "Card.TLabelframe",
+            background=CARD,
+            bordercolor=BORDER,
+            lightcolor=BORDER,
+            darkcolor=BORDER,
+        )
+        style.configure("Card.TLabelframe.Label", background=CARD, foreground=TEXT)
         style.configure("TButton", background=CARD, foreground=TEXT, bordercolor=BORDER)
         style.configure("TCheckbutton", background=BG, foreground=TEXT)
         style.configure("TRadiobutton", background=BG, foreground=TEXT)
@@ -604,17 +614,21 @@ class SimulationApp:
         row = ttk.Frame(wallboxes)
         row.pack(fill=tk.X)
         for name, label in (("a", "Borne A"), ("b", "Borne B")):
-            card = ttk.LabelFrame(row, text=label, padding=6)
+            card = ttk.LabelFrame(row, text=label, padding=6, style="Card.TLabelframe")
             card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=6)
-            self.goe_widgets[name] = GoECoreWidget(card, label)
-            self.goe_widgets[name].pack(anchor=tk.E)
+            content = ttk.Frame(card, style="Card.TFrame")
+            content.pack(fill=tk.BOTH, expand=True)
             self.wallbox_details[name] = tk.StringVar()
             ttk.Label(
-                card,
+                content,
                 textvariable=self.wallbox_details[name],
+                style="Card.TLabel",
                 justify=tk.LEFT,
                 font=("Consolas", 10),
-            ).pack(anchor=tk.W, pady=(2, 0))
+                wraplength=360,
+            ).pack(side=tk.LEFT, fill=tk.BOTH, expand=True, anchor=tk.NW, padx=(0, 6))
+            self.goe_widgets[name] = GoECoreWidget(content, label)
+            self.goe_widgets[name].pack(side=tk.RIGHT, anchor=tk.E, padx=(6, 0))
         ttk.Label(
             wallboxes,
             text="Aperçu local : les demandes et les animations ne sont pas des consignes réelles. Les mesures agrégées sont envoyées au NanoPi.",
