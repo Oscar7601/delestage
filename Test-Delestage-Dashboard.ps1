@@ -137,8 +137,7 @@ Unblock-File -Path $deploymentScript
     -BackupRoot $BackupRoot `
     -Repository $Repository `
     -SourceRef $SourceRef `
-    -RestartServices @() `
-    -SkipTagsConfiguration
+    -RestartServices @()
 if ($LASTEXITCODE -ne 0) {
     throw "Le déploiement a échoué ; delestage.service n'a pas été redémarré."
 }

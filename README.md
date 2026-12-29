@@ -91,10 +91,8 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 Pour télécharger et exécuter le script en une seule ligne, sans application GitHub :
 
 ```powershell
-$url = "https://raw.githubusercontent.com/Oscar7601/delestage/refs/heads/vibe/v4-demandes-voiture-fea392/Deploy-Delestage.ps1"; $script = "$env:TEMP\Deploy-Delestage.ps1"; Invoke-WebRequest -Uri $url -UseBasicParsing -OutFile $script; Unblock-File -Path $script; powershell -NoProfile -ExecutionPolicy RemoteSigned -File $script -SourceRef "vibe/v4-demandes-voiture-fea392" -RestartServices "delestage.service,dashboard.service"
+$url = "https://raw.githubusercontent.com/Oscar7601/delestage/refs/heads/vibe/v4-demandes-voiture-fea392/Deploy-Delestage.ps1"; $script = "$env:TEMP\Deploy-Delestage.ps1"; Invoke-WebRequest -Uri $url -UseBasicParsing -OutFile $script; Unblock-File -Path $script; powershell -NoProfile -ExecutionPolicy RemoteSigned -File $script -SourceRef "vibe/v4-demandes-voiture-fea392"; ssh -t delestage@192.168.50.1 'sudo systemctl restart delestage.service dashboard.service && systemctl is-active delestage.service dashboard.service'
 ```
-
-Pour plusieurs services avec `powershell -File`, passe-les dans **une seule chaîne séparée par des virgules** ; ne les passe pas comme arguments distincts.
 
 Le script utilise par défaut :
 
@@ -102,7 +100,7 @@ Le script utilise par défaut :
 - sauvegarde : `%USERPROFILE%\Desktop\NanoPi_Backup\sauvegarde_AAAAMMJJ_HHMMSS` ;
 - source GitHub : branche `vibe/v4-demandes-voiture-fea392`.
 
-Les mots de passe SSH sont demandés par OpenSSH ; aucun mot de passe n'est enregistré dans le script. Le script crée aussi `/etc/systemd/system/dashboard.service.d/zz-tags.conf` avec `ReadWritePaths=/opt/delestage`, afin que le service dashboard puisse enregistrer `tags.json` malgré `ProtectSystem=strict`. La commande utilise `ssh -t` pour permettre la demande sudo ; avec `-RestartServices`, la configuration, le `daemon-reload` et le redémarrage sont faits dans la même session. La sauvegarde contient `/opt/delestage`, `/dev/shm` et la configuration systemd du dashboard, avec `manifest.csv` et l'archive `nano_backup.tar.gz`.
+Les mots de passe SSH sont demandés par OpenSSH ; aucun mot de passe n'est enregistré dans le script. La sauvegarde contient `/opt/delestage` et `/dev/shm`, avec `manifest.csv` et l'archive `nano_backup.tar.gz`. Les traces et les fichiers d'état volatils en cours d'écriture sont exclus de l'archive pour éviter une erreur `tar` pendant la sauvegarde.
 
 Sans option, le script déploie les fichiers après la sauvegarde. Pour effectuer **uniquement la sauvegarde**, sans modifier les fichiers du NanoPi :
 
@@ -110,10 +108,10 @@ Sans option, le script déploie les fichiers après la sauvegarde. Pour effectue
 & "$env:USERPROFILE\Downloads\Deploy-Delestage.ps1" -BackupOnly
 ```
 
-Aucun service n'est redémarré par défaut, mais le drop-in des tags et le `daemon-reload` sont appliqués. Pour redémarrer uniquement des services dont les noms ont été vérifiés :
+Aucun service n'est redémarré par défaut. Pour redémarrer uniquement des services dont les noms ont été vérifiés :
 
 ```powershell
-& "$env:USERPROFILE\Downloads\Deploy-Delestage.ps1" -RestartServices "nom_du_service.service,autre_service.service"
+& "$env:USERPROFILE\Downloads\Deploy-Delestage.ps1" -RestartServices nom_du_service.service
 ```
 
 Pour connaître les noms des unités présentes :
@@ -145,7 +143,7 @@ Unblock-File -Path "$env:USERPROFILE\Downloads\Test-Delestage-Dashboard.ps1"
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File "$env:USERPROFILE\Downloads\Test-Delestage-Dashboard.ps1" -Action Start
 ```
 
-Le script demande les mots de passe SSH lorsque OpenSSH les demande. Il ne passe aucune liste de services à redémarrer et utilise `-SkipTagsConfiguration` pour ne pas modifier la configuration systemd. Une fois le test terminé, ouvrir :
+Le script demande les mots de passe SSH lorsque OpenSSH les demande. Il ne passe aucune liste de services à redémarrer. Une fois le test terminé, ouvrir :
 
 ```text
 http://192.168.50.1:8080/
