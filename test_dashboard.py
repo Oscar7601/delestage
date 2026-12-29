@@ -1,0 +1,200 @@
+import base64
+import gzip
+import http.client
+import json
+import os
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+import dashboard_web
+from simulation_pack import SimulationPackManager
+from tag_store import TagStore
+
+
+def extract_python_pack(pack):
+    if not pack.startswith(b"@echo off"):
+        return pack
+    lines = pack.decode("ascii").splitlines()
+    start = lines.index(":PYTHON_BASE64") + 1
+    end = lines.index(":END_PYTHON_BASE64")
+    return base64.b64decode("".join(lines[start:end]))
+
+
+class DashboardTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.manager = SimulationPackManager(
+            state_file=os.path.join(self.directory.name, "session.json"),
+            pack_path=os.path.join(os.path.dirname(__file__), "simulation_client.py"),
+            nano_host="192.168.50.1",
+            nano_port=8080,
+            authenticator=lambda password: password == "test-password",
+        )
+        self.original_manager = dashboard_web.SIMULATION_MANAGER
+        self.original_tags = dashboard_web.TAG_STORE
+        dashboard_web.SIMULATION_MANAGER = self.manager
+        dashboard_web.TAG_STORE = TagStore(os.path.join(self.directory.name, "tags.json"))
+        self.server = dashboard_web.ThreadingHTTPServer(("127.0.0.1", 0), dashboard_web.Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_address[1]
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+        dashboard_web.SIMULATION_MANAGER = self.original_manager
+        dashboard_web.TAG_STORE = self.original_tags
+        self.directory.cleanup()
+
+    def request(self, method, path, body=None, token=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        headers = {}
+        if body is not None:
+            body = json.dumps(body)
+            headers["Content-Type"] = "application/json"
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        data = response.read()
+        result = (response.status, dict(response.getheaders()), data)
+        connection.close()
+        return result
+
+    def test_tabs_and_password_protected_pack_download(self):
+        status, _, body = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        text = body.decode("utf-8")
+        for label in ("Vue d'ensemble", "Santé", "Tags NFC", "Mode simulation", "Journaux et traces", "Aperçu CSV — 60 dernières lignes", "Télécharger la trace complète CSV", "Télécharger le pack", "Historique des scans NFC"):
+            self.assertIn(label, text)
+        self.assertNotIn("showTab('logs'", text)
+        self.assertNotIn("Déverrouiller", text)
+        self.assertIn("downloadSimulationPackAfterAuth", text)
+        self.assertIn("wallboxStatus", text)
+        for status in ("Hors-ligne", "Off", "En attente", "En charge (Normal)", "En charge (Autoconsommation)"):
+            self.assertIn(status, text)
+        self.assertNotIn("Les journaux et les traces sont regroupés ci-dessous.", text)
+        self.assertIn("<strong>Delestage-Simulation.bat</strong>", text)
+        self.assertIn('id="mode" class="badge mode-badge err">INDISPONIBLE', text)
+        self.assertNotIn('id="wall_a"', text)
+        self.assertNotIn('id="wall_b"', text)
+        self.assertIn("data-photo-automate", text)
+        self.assertIn("data-photo-health", text)
+        self.assertIn("data-photo-power", text)
+        self.assertIn("Courants mesurés L1/L2/L3", text)
+        self.assertIn("Consigne automate L1/L2/L3", text)
+        self.assertIn("goeLedColors", text)
+        self.assertIn("Borne A en monophasé ==&gt; <strong>L2</strong>", text)
+        self.assertIn("Borne B en monophasé ==&gt; <strong>L3</strong>", text)
+        self.assertIn("Keba en monophasé ==&gt; <strong>L1</strong>", text)
+        self.assertIn('class="grid secondary-grid"', text)
+        self.assertIn('class="grid tags-grid"', text)
+        self.assertIn('id="tag_save" onclick="ajouterTag()" disabled', text)
+        self.assertIn("Serial NFC</th><th>Libellé</th><th>Nombre de lectures</th><th>Dernière lecture</th>", text)
+        self.assertIn("function validTagSerial", text)
+        self.assertIn("updateTagSaveState()", text)
+        self.assertIn("rows||'<tr><td colspan=\"4\">Aucun tag enregistré.</td></tr>'", text)
+        self.assertIn('class="gauge-fill"', text)
+        self.assertIn("renderGauges({});renderWallboxPhotos({});renderHealth({});", text)
+        self.assertIn("[{name:'A'},{name:'B'}]", text)
+        self.assertIn('/api/goe-core.png', text)
+        self.assertIn("value,63,48,50,10", text)
+        self.assertIn("value,35,25,32,5", text)
+        self.assertIn("function introScaleMin", text)
+        self.assertIn("resize:vertical", text)
+        self.assertIn("max-height:85vh", text)
+        for element_id in ("r2s_temps", "health_grid", "tags_manage", "tags_history", "tag_history_filter", "tag_history_date", "tag_history_sort", "control_unavailable", "control_details"):
+            self.assertIn(f'id="{element_id}"', text)
+        for device in ("Onduleur SolarEdge", "Go-E Controller", "Borne Go-E Appt"):
+            self.assertIn(device, text)
+        status, _, _ = self.request("POST", "/api/simulation/unlock", {"password": "wrong"})
+        self.assertEqual(status, 403)
+        status, _, _ = self.request("GET", "/api/simulation/pack")
+        self.assertEqual(status, 401)
+        status, _, body = self.request("POST", "/api/simulation/unlock", {"password": "test-password"})
+        self.assertEqual(status, 200)
+        access = json.loads(body)["token"]
+        status, headers, pack = self.request("GET", "/api/simulation/pack", token=access)
+        self.assertEqual(status, 200)
+        self.assertIn("Delestage-Simulation.bat", headers["Content-Disposition"])
+        self.assertEqual(headers["Content-Type"], "application/octet-stream")
+        python = extract_python_pack(pack)
+        compile(python, "Delestage-Simulation.pyw", "exec")
+        self.assertNotIn(b"test-password", pack)
+        self.assertNotIn(b"test-password", python)
+        status, _, body = self.request("GET", "/api/simulation/status", token=access)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["state"], "IDLE")
+
+    def test_csv_preview_and_full_download_are_distinct(self):
+        with tempfile.TemporaryDirectory() as directory:
+            current = os.path.join(directory, "trace_courante.csv")
+            with open(current, "w", encoding="utf-8") as handle:
+                handle.write("ts,current\n2026-01-01,new\n")
+            with gzip.open(os.path.join(directory, "trace_2026-01-01.csv.gz"), "wt", encoding="utf-8") as handle:
+                handle.write("ts,current\n2025-12-31,archive\n")
+            with mock.patch.object(dashboard_web, "TRACE_DIR", directory), mock.patch.object(dashboard_web, "TRACE_COURANTE", current):
+                status, _, preview = self.request("GET", "/api/trace_tail")
+                self.assertEqual(status, 200)
+                self.assertIn(b"new", preview)
+                self.assertNotIn(b"archive", preview)
+                status, _, complete = self.request("GET", "/api/trace.csv")
+                self.assertEqual(status, 200)
+                self.assertIn(b"new", complete)
+                self.assertIn(b"archive", complete)
+
+    def test_goe_photo_route_and_embedded_pack(self):
+        status, headers, body = self.request("GET", "/api/goe-core.png")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "image/png")
+        self.assertIn("max-age=86400", headers["Cache-Control"])
+        with open(os.path.join(os.path.dirname(__file__), "goe_core.png"), "rb") as handle:
+            self.assertEqual(body, handle.read())
+        status, _, body = self.request("POST", "/api/simulation/unlock", {"password": "test-password"})
+        self.assertEqual(status, 200)
+        access = json.loads(body)["token"]
+        status, _, pack = self.request("GET", "/api/simulation/pack", token=access)
+        self.assertEqual(status, 200)
+        python = extract_python_pack(pack)
+        self.assertNotIn(b"__GOE_IMAGE_BASE64__", python)
+        compile(python, "Delestage-Simulation.pyw", "exec")
+
+    def test_agent_registration_and_single_session_conflict(self):
+        status, _, body = self.request("POST", "/api/simulation/unlock", {"password": "test-password"})
+        access = json.loads(body)["token"]
+        _, _, first_pack = self.request("GET", "/api/simulation/pack", token=access)
+        _, _, second_pack = self.request("GET", "/api/simulation/pack", token=access)
+        first_token = self.registration_token(first_pack)
+        second_token = self.registration_token(second_pack)
+        status, _, body = self.request(
+            "POST",
+            "/api/simulation/agent",
+            {"action": "register", "token": first_token},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["state"], "READY")
+        status, _, _ = self.request(
+            "POST",
+            "/api/simulation/agent",
+            {"action": "register", "token": second_token},
+        )
+        self.assertEqual(status, 409)
+        status, _, body = self.request("GET", "/api/simulation/status", token=access)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["peer_ip"], "127.0.0.1")
+
+    @staticmethod
+    def registration_token(pack):
+        import ast
+        tree = ast.parse(extract_python_pack(pack).decode("utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "REGISTRATION_TOKEN" for target in node.targets):
+                return ast.literal_eval(node.value)
+        raise AssertionError("Jeton introuvable")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,216 @@
+# Délestage Bonvillars — version 2
+
+Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Charger Core. La version logicielle est `2.0.0`.
+
+## Fichiers
+
+- `delestage_bonvillars.py` : acquisition Modbus/HTTP, cycle de contrôle, écritures volatile, santé, NFC et traces.
+- `delestage_core.py` : moteur de décision pur et testable.
+- `dashboard_web.py` : tableau de bord HTTP avec Vue d'ensemble (jauges, photos Go-e Core, journaux et traces), Santé, Tags NFC et Mode simulation.
+- `tag_store.py` : stockage persistant des tags et de leur historique par borne dans `/opt/delestage/tags.json`.
+- `pam_auth.py` : vérification du mot de passe du compte Linux `delestage` pour les modifications des tags et le téléchargement du pack.
+- `simulation_pack.py` : authentification du dashboard, génération du pack et session technicien unique avec heartbeats.
+- `simulation_client.py` : gabarit du client PC autonome avec GUI Tkinter, photo Go-e Core embarquée et heartbeats HTTP.
+- `goe_core.png` : photo utilisée par le dashboard et incorporée dans le pack généré.
+- `simu_bonvillars.py` : simulateur Modbus TCP limité à `127.0.0.1`.
+- `Deploy-Delestage.ps1` : sauvegarde Windows, déploiement et vérification syntaxique.
+- `Test-Delestage-Dashboard.ps1` : utilitaire Windows de test limité du dashboard sur le NanoPi, sans démarrer ni redémarrer `delestage.service`.
+- `test_delestage.py`, `test_integration.py`, `test_dashboard.py`, `test_simulation_pack.py` : tests unitaires, HTTP et d'intégration.
+- `requirements.txt` : dépendance Python externe verrouillée.
+
+## Dépendances
+
+- Python 3 et `pymodbus==3.8.6`, listés dans `requirements.txt`.
+- `urllib.request` et `http.server` pour HTTP ; la bibliothèque `requests` n'est pas utilisée.
+- PAM via la bibliothèque système `libpam.so.0` pour l'authentification du compte `delestage`.
+- Aucune installation de paquet n'est réalisée automatiquement sur le NanoPi isolé.
+
+## Vue d'ensemble, jauges et traces
+
+- Les photos Go-e Core et leurs 24 LED sont affichées dès le chargement, avec une photo agrandie à droite et des informations alignées en haut à gauche. Chaque carte indique en première ligne le statut (Hors-ligne, Off, En attente, En charge Normal ou Autoconsommation), puis le mode monophasé/triphasé, le mode automate, la santé, les courants L1/L2/L3 mesurés, la consigne par phase et la puissance en kW.
+- En Off, le quadrant supérieur droit respire bleu sur un cycle de 4 secondes ; en Neutral, il est bleu fixe. En charge, un arc de 1/8 de tour tourne dans le sens horaire en monophasé, ou trois arcs déphasés d'un tiers de tour en triphasé, avec une vitesse proportionnelle au courant mesuré.
+- La première rangée a des cartes de hauteur égale et des libellés courts pour les phases en monophasé. Sur grand écran, les deux bornes et le bloc Journaux et traces occupent la deuxième rangée. Les valeurs des jauges restent à droite avec des espacements verticaux réduits. Le remplissage bleu représente le courant mesuré sur les jauges de l'introduction générale comme sur celles des appartements A et B.
+- L'onglet **Santé** regroupe la température du NanoPi (SoC) et l'état de connexion de l'onduleur SolarEdge, du Go-E Controller et des bornes Go-E Appt A/B, y compris lorsque le contrôleur est inactif.
+- Les lignes du bloc **Contrôle** sont masquées lorsque aucune décision n'est disponible. La pastille de mode à côté du titre affiche ACTIF, SIMULATION ou INDISPONIBLE avec une taille adaptée au titre.
+- L'introduction générale utilise une échelle allant jusqu'à 63 A avec des graduations tous les 10 A, une cible logicielle de 48 A et une limite physique de 50 A. Son minimum s'adapte à l'injection : phase la plus basse retranchée de 2 A, puis arrondi à 10 A vers le bas, sans dépasser 0 A ; à 0 A, l'échelle commence à −10 A. Le remplissage part de zéro vers la valeur positive ou négative.
+- Chaque phase des appartements A et B utilise une échelle de 0 à 35 A avec des graduations tous les 5 A, une cible de 25 A et une limite de 32 A. La valeur de chaque phase est affichée à droite de sa jauge.
+- Les journaux sont regroupés sous la vue générale, dans **Journaux et traces**. Le bloc a une hauteur maximale, défile indépendamment et peut être agrandi verticalement par l'utilisateur sans s'étirer indéfiniment.
+- L'onglet **Tags NFC** utilise une colonne de gestion d'un tiers et un historique de deux tiers sur grand écran. Le tableau des tags affiche Serial NFC, Libellé, Nombre de lectures et Dernière lecture ; le bouton Enregistrer reste désactivé tant que le serial et le mot de passe ne sont pas valides. L'historique peut être filtré par date, tag ou libellé et trié par date, tag ou libellé.
+- **Aperçu CSV — 60 dernières lignes** appelle `/api/trace_tail` : il montre l'en-tête et les 60 dernières lignes de la trace courante, sans les archives.
+- **Télécharger la trace complète CSV** appelle `/api/trace.csv` : il télécharge la trace courante et les archives CSV compressées. Les deux fonctions sont donc complémentaires et restent disponibles avec des libellés distincts.
+
+## Limites et règles de commande
+
+- Introduction générale : 48 A maximum par phase en consigne logicielle ; fusibles physiques 50 A.
+- Chaque appartement : 25 A maximum par phase.
+- Chaque borne : 16 A maximum, en monophasé comme en triphasé.
+- Borne A en monophasé : toujours L2. Borne B en monophasé : toujours L3. Borne Keba en monophasé : toujours L1.
+- Montée en charge toutes les 2 secondes : 25 % de l'enveloppe libre, avec un incrément d'au moins 1 A ; en dessous de 1 A, pas de hausse.
+- Une borne en veille ou sans voiture ne consomme pas de tour de montée. Si une seule borne est éligible, elle utilise chaque tour ; si les deux sont éligibles, elles alternent.
+- Les mesures de l'appartement du Controller incluent la borne. Le moteur soustrait donc l'estimation de la borne avant de calculer l'enveloppe de l'appartement.
+- Les registres de courant go-e sont lus dans l'ordre officiel L1/L2/L3 : 114/115, 116/117, 118/119.
+- Seuls les registres volatile 299, 332 et 337 sont écrits. Le registre EEPROM 300 n'est jamais écrit.
+- Une panne de l'onduleur ou du Controller impose la consigne Off aux deux bornes. Une borne injoignable n'est jamais comptée comme consommant 0 A ; son estimation conservative est conservée pour protéger l'autre borne.
+- `HEALTHY` indique des lectures et écritures récentes sans erreur. `DEGRADED` signale une erreur de lecture ou d'écriture et interdit la montée en charge, tout en permettant une réduction de sécurité. `OFFLINE` signale une borne dont les lectures sont perdues ou périmées ; aucune commande n'est envoyée tant qu'elle reste dans cet état. Les erreurs d'écriture restent `DEGRADED` afin de permettre la resynchronisation.
+- Le mode Normal est le mode par défaut. L'autoconsommation est activée par un tag enregistré scanné sur la borne concernée. Le débranchement impose le retour en Normal. Si l'objectif 0 A est impossible même à 6 A monophasé, le retour automatique en Normal est autorisé.
+- Les tags sont stockés dans `/opt/delestage/tags.json`, avec leur dernière utilisation et leur nombre total de lectures, même lorsque l'historique détaillé est limité aux 100 derniers scans. Les UID courts sont acceptés avec les formes de remplissage go-e ; le fichier et son verrou sont partageables entre le dashboard et le compte `delestage`.
+
+## Hiérarchie des scores d'allocation
+
+- Hors contrainte générale : maximiser la puissance totale, puis minimiser les changements de phase, puis rester proche de la consigne actuelle.
+- Introduction générale contrainte avec deux bornes actives : minimiser d'abord l'écart à la répartition proportionnelle des enveloppes libres des appartements, puis maximiser la puissance et minimiser les changements de phase.
+- Mode mixte Normal/Autoconsommation : maximiser d'abord la puissance de la borne Normal, puis préserver sa phase, puis optimiser la borne en Autoconsommation tout en respectant l'objectif 0 A sur ses phases actives.
+- Deux bornes en Autoconsommation : maximiser le nombre de bornes actives, égaliser les consommations totales des appartements sur la phase la plus contrainte, puis minimiser les changements et maximiser la puissance.
+- Toute candidate qui viole une limite de sécurité est écartée avant ces scores.
+
+## Stabilité mémoire
+
+- Les journaux du dashboard sont conservés dans un `deque` limité à 300 lignes.
+- Les traces sont fermées et compressées chaque heure ; au maximum 72 archives horaires sont conservées, au lieu d'une croissance illimitée.
+- L'historique NFC détaillé est limité à 100 scans par tag, tandis que le compteur total de lectures reste persistant.
+- Ces limites bornent les structures qui peuvent croître sans contrôle, mais ne remplacent pas un essai de longue durée pour détecter une fuite mémoire éventuelle.
+
+## Horloge et performance
+
+Les décisions utilisent un timestamp monotone passé explicitement à `allocate` et aux fonctions de santé. Les timestamps UNIX servent uniquement aux traces et à la dernière utilisation des tags. Le dashboard et le CSV exposent `cycle_duration_s`, `cycle_budget_s` et `cycle_late` pour mesurer le respect du budget de 2 secondes sur le NanoPi.
+
+## Déploiement depuis Windows PowerShell
+
+Le dépôt GitHub ne nécessite pas l'application GitHub sur le PC. Le script peut télécharger les fichiers de production et la photo depuis la branche, puis sauvegarder le NanoPi avant toute écriture distante.
+
+Télécharger `Deploy-Delestage.ps1` depuis la page **Files changed** de la pull request et l'enregistrer dans `Downloads`, puis exécuter :
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+& "$env:USERPROFILE\Downloads\Deploy-Delestage.ps1"
+```
+
+Pour télécharger et exécuter le script en une seule ligne, sans application GitHub :
+
+```powershell
+Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Oscar7601/delestage/refs/heads/vibe/simulation-pack-fea392/Deploy-Delestage.ps1" -UseBasicParsing -OutFile "$env:TEMP\Deploy-Delestage.ps1"; & "$env:TEMP\Deploy-Delestage.ps1"
+```
+
+Le script utilise par défaut :
+
+- SSH : `delestage@192.168.50.1` ;
+- sauvegarde : `%USERPROFILE%\Desktop\NanoPi_Backup\sauvegarde_AAAAMMJJ_HHMMSS` ;
+- source GitHub : branche `vibe/simulation-pack-fea392`.
+
+Les mots de passe SSH sont demandés par OpenSSH ; aucun mot de passe n'est enregistré dans le script. La sauvegarde contient `/opt/delestage` et `/dev/shm`, avec `manifest.csv` et l'archive `nano_backup.tar.gz`.
+
+Sans option, le script déploie les fichiers après la sauvegarde. Pour effectuer **uniquement la sauvegarde**, sans modifier les fichiers du NanoPi :
+
+```powershell
+& "$env:USERPROFILE\Downloads\Deploy-Delestage.ps1" -BackupOnly
+```
+
+Aucun service n'est redémarré par défaut. Pour redémarrer uniquement des services dont les noms ont été vérifiés :
+
+```powershell
+& "$env:USERPROFILE\Downloads\Deploy-Delestage.ps1" -RestartServices nom_du_service.service,autre_service.service
+```
+
+Pour connaître les noms des unités présentes :
+
+```powershell
+ssh delestage@192.168.50.1 'systemctl list-unit-files --type=service | grep -i delestage'
+```
+
+Pour utiliser la branche `main` après fusion de la pull request :
+
+```powershell
+& "$env:USERPROFILE\Downloads\Deploy-Delestage.ps1" -SourceRef main
+```
+
+## Test limité du dashboard sur le NanoPi
+
+Télécharger `Test-Delestage-Dashboard.ps1` depuis la page **Files changed** de la PR #3 et l'enregistrer dans `Downloads`. Le script télécharge lui-même `Deploy-Delestage.ps1` depuis la même branche, effectue la sauvegarde, déploie les fichiers et lance uniquement le dashboard sur le port `8080`. Il refuse de continuer si `delestage.service` ou un processus `delestage_bonvillars.py` est actif.
+
+Exécuter le script complet depuis PowerShell :
+
+```powershell
+& "$env:USERPROFILE\Downloads\Test-Delestage-Dashboard.ps1" -Action Start
+```
+
+Si Windows refuse l'exécution parce que le script n'est pas signé, débloquez-le puis lancez-le avec la stratégie `RemoteSigned` pour ce processus seulement, sans modifier la stratégie globale :
+
+```powershell
+Unblock-File -Path "$env:USERPROFILE\Downloads\Test-Delestage-Dashboard.ps1"
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File "$env:USERPROFILE\Downloads\Test-Delestage-Dashboard.ps1" -Action Start
+```
+
+Le script demande les mots de passe SSH lorsque OpenSSH les demande. Il ne passe aucune liste de services à redémarrer. Une fois le test terminé, ouvrir :
+
+```text
+http://192.168.50.1:8080/
+```
+
+Pour arrêter uniquement le dashboard de test, sans toucher à `delestage.service` :
+
+```powershell
+& "$env:USERPROFILE\Downloads\Test-Delestage-Dashboard.ps1" -Action Stop
+```
+
+Les tags et la session de simulation de ce test utilisent des fichiers séparés dans `/tmp`. Le dashboard lit l'état et les traces existants sans les modifier. Ce test ne met pas en route la simulation réelle et ne valide pas PAM ; ces validations restent nécessaires avant tout usage sur les vraies bornes.
+
+## Vérification PAM des tags
+
+La gestion des tags exige que PAM puisse authentifier le compte Linux `delestage`. Tester cette capacité avant d'utiliser les formulaires, sans inscrire le mot de passe dans une commande :
+
+```powershell
+ssh delestage@192.168.50.1 'cd /opt/delestage && python3 -c "import getpass,pam_auth; print(pam_auth.authenticate(getpass.getpass()))"'
+```
+
+Le résultat attendu est `True`. Le dashboard n'enregistre ni ne journalise le mot de passe. Les tags sont ajoutés ou supprimés depuis l'onglet **Tags NFC**, avec le mot de passe du compte `delestage`.
+
+## Tests et simulation
+
+Depuis la racine du dépôt, dans un environnement de développement Python 3 :
+
+```bash
+python3 -m pip install -r requirements.txt
+python3 -m unittest discover -v
+```
+
+Ne lancez pas cette installation sur le NanoPi isolé ; vérifiez simplement que sa version de `pymodbus` est compatible avec `3.8.6`.
+
+Simulation locale, uniquement sur loopback :
+
+```bash
+python3 simu_bonvillars.py
+```
+
+Dans un second terminal :
+
+```bash
+DELESTAGE_TRACE_DIR=/tmp/delestage_sim DELESTAGE_STATE=/tmp/delestage_sim/state.json DELESTAGE_TAGS=/tmp/delestage_sim/tags.json python3 delestage_bonvillars.py --simu
+```
+
+Le fichier JSON optionnel `DELESTAGE_SIMU_SCENARIO` permet de faire varier les charges, les voitures connectées, les tags et les pannes des équipements.
+
+## Réseau
+
+Le dashboard utilise volontairement HTTP sur le réseau local isolé, sans HTTPS. Il écoute par défaut sur `192.168.50.1:80`. Le simulateur, lui, écoute exclusivement sur `127.0.0.1`.
+
+## Mode simulation et session technicien
+
+L'onglet **Mode simulation** demande le mot de passe du compte Linux `delestage`. Le bouton **Télécharger le pack** authentifie le technicien puis télécharge directement le fichier unique `Delestage-Simulation.bat`. Le mot de passe est vérifié sur le NanoPi, transmis dans le corps d'une requête JSON et jamais journalisé ou enregistré.
+
+Le technicien double-clique ensuite sur **`Delestage-Simulation.bat`**. Le lanceur extrait le pack Python dans `%TEMP%\Delestage-Simulation.pyw`, puis utilise `pyw` ou `pythonw` pour ouvrir la GUI sans terminal, avec des solutions de repli sur `py` ou `python`. Ce fonctionnement ne dépend pas de l'association Windows des fichiers `.py`. Python 3 avec Tkinter doit être installé sur le PC.
+
+Le pack contient la GUI Tkinter, l'agent de session, la photo Go-e Core et un jeton d'enregistrement à usage unique. Il est autonome : aucun second fichier n'est nécessaire sur le PC. Les deux représentations de borne utilisent la photo avec 24 LED positionnées sur l'anneau blanc. Le PC contacte le NanoPi à l'adresse configurée dans le pack ; le NanoPi apprend l'IP source du PC à chaque connexion, sans IP fixe à préconfigurer. Seule une session est acceptée à la fois. Un second pack reçoit une réponse `409` tant que la session active ou la reprise n'est pas terminée.
+
+Le PC envoie un heartbeat toutes les 5 secondes. Pendant 120 secondes après le dernier heartbeat, la session peut reprendre ; après ce délai, elle passe en reprise de production. Le PC ne peut pas se déclarer lui-même `ACTIVE` : seule la confirmation du contrôleur NanoPi après mise des vraies bornes en Off doit faire passer la session à `ACTIVE`.
+
+Dans la GUI, les mesures de l'introduction générale et des appartements A/B se règlent avec trois curseurs par groupe, sans saisie clavier. Pour chaque appartement, un bouton radio unique permet de choisir entre absence de voiture, voiture compatible triphasé, voiture monophasé uniquement et voiture branchée en pause. Pour chaque Go-e, le curseur **Consigne NanoPi simulée** simule la consigne, le curseur **Demande voiture** simule la demande, et le GUI affiche ces deux valeurs avec le courant délivré, calculé comme le minimum entre consigne et demande pendant la charge. L'appartement B possède deux demandes indépendantes, pour la Go-e et pour la Keba. La case Keba active ajoute sa consommation aux trois phases des sliders de l'appartement B pour former la mesure `appt_b` envoyée ; l'état `keba_b` n'est jamais transmis au NanoPi. Les animations et les informations de borne restent un aperçu local.
+
+**Limite de cette itération :** l'interface, l'authentification, le téléchargement et le transport de session sont implémentés et testés au niveau logiciel. La GUI Tkinter et le rendu visuel restent à valider sur le PC et le NanoPi. Le branchement du contrôleur `delestage_bonvillars.py` à cette session, la mise en Off des vraies bornes et la reprise effective ne sont pas encore câblés. Tant que cette confirmation n'existe pas, le dashboard reste `ACTIF` même si la GUI est ouverte ou si la session est enregistrée. Ne pas utiliser ce pack pour prétendre simuler ou piloter l'installation réelle avant cette intégration et une validation sur banc d'essai.
+
+Le pack ne contient ni mot de passe ni dépendance Python externe. Il utilise uniquement la bibliothèque standard et Tkinter. Les commandes et les animations des bornes dans sa GUI sont un aperçu visuel local ; elles ne sont pas des consignes envoyées aux vraies bornes.
+
+Pour exécuter le pack sur un PC Windows avec Python 3 et Tkinter, double-cliquez simplement sur `Delestage-Simulation.bat`. Si vous souhaitez lancer manuellement le fichier Python déjà extrait, vous pouvez utiliser :
+
+```powershell
+pyw -3 "$env:TEMP\Delestage-Simulation.pyw"
+```
