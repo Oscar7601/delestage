@@ -6,6 +6,7 @@ import os
 import tempfile
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import dashboard_web
@@ -142,7 +143,10 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("data-photo-request", text)
         self.assertNotIn("||w.car_state===2", text)
         self.assertNotIn("max-height:85vh", text)
-        for element_id in ("r2s_temps", "health_grid", "tags_manage", "tags_history", "tag_history_filter", "tag_history_date", "tag_history_sort", "control_unavailable", "control_details"):
+        self.assertIn("renderResourceGauge", text)
+        self.assertIn("RESOURCE_COLORS", text)
+        self.assertIn("formatBytes", text)
+        for element_id in ("r2s_temps", "r2s_cpu", "r2s_ram", "r2s_emmc", "health_grid", "tags_manage", "tags_history", "tag_history_filter", "tag_history_date", "tag_history_sort", "control_unavailable", "control_details"):
             self.assertIn(f'id="{element_id}"', text)
         for device in ("Onduleur SolarEdge", "Go-E Controller", "Borne Go-E Appt"):
             self.assertIn(device, text)
@@ -164,6 +168,49 @@ class DashboardTests(unittest.TestCase):
         status, _, body = self.request("GET", "/api/simulation/status", token=access)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["state"], "IDLE")
+
+    def test_cpu_percent_uses_two_proc_stat_samples(self):
+        dashboard_web._CPU_SAMPLE = None
+        try:
+            with mock.patch.object(dashboard_web, "_read_cpu_times", side_effect=[(1000, 400), (1100, 450)]), mock.patch.object(dashboard_web.time, "monotonic", side_effect=[100.0, 101.0]):
+                self.assertIsNone(dashboard_web.cpu_percent())
+                self.assertEqual(dashboard_web.cpu_percent(), 50.0)
+        finally:
+            dashboard_web._CPU_SAMPLE = None
+
+    def test_memory_and_storage_categories_are_bounded(self):
+        ram = dashboard_web.memory_resource({
+            "MemTotal": 1000,
+            "MemFree": 100,
+            "Buffers": 50,
+            "Cached": 200,
+            "SReclaimable": 50,
+            "Slab": 100,
+            "Shmem": 20,
+        })
+        self.assertEqual(ram["total"], 1024000)
+        self.assertEqual(sum(category["value"] for category in ram["categories"]), ram["total"])
+        self.assertEqual([category["id"] for category in ram["categories"]], ["used", "cache", "free", "other"])
+        storage = dashboard_web.storage_resource(SimpleNamespace(
+            f_frsize=4096,
+            f_bsize=4096,
+            f_blocks=1000,
+            f_bfree=400,
+            f_bavail=300,
+        ))
+        self.assertEqual(storage["total"], 4096000)
+        self.assertEqual(sum(category["value"] for category in storage["categories"]), storage["total"])
+        self.assertEqual([category["id"] for category in storage["categories"]], ["used", "reserved", "free", "other"])
+        self.assertEqual(storage["categories"][1]["value"], 409600)
+
+    def test_sys_api_exposes_cpu_ram_and_emmc(self):
+        status, _, body = self.request("GET", "/api/sys")
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertIn("cpu", payload)
+        self.assertIn("ram", payload)
+        self.assertIn("emmc", payload)
+        self.assertIn("percent", payload["cpu"])
 
     def test_csv_preview_and_full_download_are_distinct(self):
         with tempfile.TemporaryDirectory() as directory:
