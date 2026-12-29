@@ -8,6 +8,7 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 - `delestage_core.py` : moteur de décision pur et testable.
 - `dashboard_web.py` : tableau de bord HTTP avec Vue d'ensemble (jauges, photos Go-e Core, journaux et traces), Santé, Tags NFC et Mode simulation.
 - `tag_store.py` : stockage persistant des tags et de leur historique par borne dans `/opt/delestage/tags.json`.
+- `history_archive.py` : module autonome de compaction hebdomadaire et de requêtes bornées pour l’historique long terme ; il n’est ni importé par le contrôleur ni déployé sur le NanoPi dans cette itération.
 - `pam_auth.py` : vérification du mot de passe du compte Linux `delestage` pour les modifications des tags et le téléchargement du pack.
 - `simulation_pack.py` : authentification du dashboard, génération du pack et session technicien unique avec heartbeats.
 - `simulation_client.py` : gabarit du client PC autonome avec GUI Tkinter, photo Go-e Core embarquée et heartbeats HTTP.
@@ -15,7 +16,7 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 - `simu_bonvillars.py` : simulateur Modbus TCP limité à `127.0.0.1`.
 - `Deploy-Delestage.ps1` : sauvegarde Windows, déploiement et vérification syntaxique.
 - `Test-Delestage-Dashboard.ps1` : utilitaire Windows de test limité du dashboard sur le NanoPi, sans démarrer ni redémarrer `delestage.service`.
-- `test_delestage.py`, `test_integration.py`, `test_dashboard.py`, `test_simulation_pack.py` : tests unitaires, HTTP et d'intégration.
+- `test_delestage.py`, `test_integration.py`, `test_dashboard.py`, `test_simulation_pack.py`, `test_history_archive.py` : tests unitaires, HTTP et d'intégration.
 - `requirements.txt` : dépendance Python externe verrouillée.
 
 ## Dépendances
@@ -72,6 +73,14 @@ Système de délestage dynamique pour le NanoPi R2S Plus et deux bornes go-e Cha
 - Par défaut, l'état temps réel, les traces et la session de simulation sont dans `/dev/shm` (RAM), et non sur l'eMMC. Les écritures persistantes sont limitées à la base des tags et aux mises à jour de déploiement ; les scans NFC sont les seules écritures de tags à la volée.
 - L'historique NFC détaillé est limité à 100 scans par tag, tandis que le compteur total de lectures reste persistant.
 - Ces limites bornent les structures qui peuvent croître sans contrôle, mais ne remplacent pas un essai de longue durée pour détecter une fuite mémoire éventuelle.
+
+## Historique long terme — itération hors production
+
+- **Le délestage dynamique réactif est prioritaire.** Aucune tâche d’archivage ou d’affichage ne doit retarder, interrompre ou modifier sa boucle de commande. L’utilisateur peut attendre l’affichage d’un graphique sans jamais compromettre cette priorité.
+- `history_archive.py` est une première itération autonome, testée localement, mais **non activée et non chargée sur le NanoPi**. Le contrôleur n’est pas modifié et `Deploy-Delestage.ps1` ne contient pas ce module. Aucun hook n’est ajouté à la boucle temps réel et aucune écriture eMMC n’est effectuée par cette itération.
+- La compaction est effectuée en flux, une semaine à la fois, avec une ligne par minute et des archives hebdomadaires immuables. Les valeurs manquantes restent vides plutôt que d’être transformées en zéro. La rétention est gérée par suppression d’archives hebdomadaires entières, sans réécrire l’historique conservé.
+- Les requêtes de graphique sont limitées à sept jours et à un nombre borné de points. Elles ne chargent pas les cinq ans de données en RAM. L’archive à une minute ne permet pas de reconstruire un détail à 30 secondes ; une résolution plus fine devra être conservée séparément pour la période récente.
+- L’onglet **Courbes**, son canvas et la route `/api/history` sont conditionnés par `DELESTAGE_HISTORY_ENABLED=1`. Par défaut, le drapeau est désactivé : aucun onglet et aucune route ne sont exposés. L’activation future nécessitera une revue séparée, l’ajout explicite du module au déploiement et une validation sur le NanoPi.
 
 ## Horloge et performance
 

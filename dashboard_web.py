@@ -6,6 +6,7 @@ import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 import pam_auth
 from simulation_pack import SessionBusy, SimulationPackManager, WINDOWS_PACK_FILENAME
@@ -13,6 +14,9 @@ from tag_store import TagStore
 
 TRACE_DIR = os.environ.get("DELESTAGE_TRACE_DIR", "/dev/shm")
 TRACE_COURANTE = os.path.join(TRACE_DIR, "trace_courante.csv")
+HISTORY_ENABLED = os.environ.get("DELESTAGE_HISTORY_ENABLED") == "1"
+HISTORY_DIR = os.environ.get("DELESTAGE_HISTORY_DIR", "/opt/delestage/history")
+HISTORY_MAX_POINTS = 2000
 STATE_FILE = os.environ.get("DELESTAGE_STATE", "/dev/shm/etat_temps_reel.json")
 GOE_IMAGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "goe_core.png")
 TAGS_FILE = os.environ.get("DELESTAGE_TAGS", "/opt/delestage/tags.json")
@@ -139,6 +143,7 @@ body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;
 <button class="tab" onclick="showTab('health',this)">Santé</button>
 <button class="tab" onclick="showTab('tags',this)">Tags NFC</button>
 <button class="tab" onclick="showTab('simulation',this)">Mode simulation</button>
+<!-- HISTORY_TAB -->
 </div>
 <section id="overview" class="panel active"><div class="grid overview-grid">
 <div class="card gauge-card"><h3>Introduction générale</h3><p class="note gauge-legend">Cible logicielle <strong>48 A</strong> · limite physique <strong>50 A</strong><br>Échelle 0–63 A · graduations 10 A</p><div id="intro_gauges" class="gauges"></div><p class="note intro-note">Négatif = injection réseau</p></div>
@@ -155,6 +160,7 @@ body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;
 <div class="card" id="simulation_locked"><h3>Mode simulation technicien</h3><p class="note">Le technicien peut lancer le mode simulation en téléchargeant le pack après avoir saisi le mot de passe du compte <strong>delestage</strong>, puis en exécutant le fichier sur son PC.</p><label>Mot de passe du compte delestage</label><input id="simulation_password" type="password" autocomplete="current-password"><div class="actions"><button onclick="downloadSimulationPackAfterAuth()">Télécharger le pack</button></div><p class="note">Après téléchargement, double-cliquez sur <strong>Delestage-Simulation.bat</strong>. Le lanceur extrait le pack dans %TEMP% puis ouvre la GUI avec pyw ou pythonw, sans terminal. Le GUI demande automatiquement le démarrage à l'ouverture ; le dashboard passe à SIMULATION seulement après confirmation du NanoPi. Python 3 avec Tkinter doit être installé sur le PC.</p><p id="simulation_auth_error" class="note err"></p></div>
 <div class="card" id="simulation_unlocked" style="display:none"><h3>Mode simulation</h3><p class="note">Le fichier unique Delestage-Simulation.bat contient la GUI, la photo Go-e Core et l'agent de session. Le PC contacte le NanoPi ; son IP n'est pas configurée à l'avance.</p><div class="actions"><button onclick="downloadSimulationPack()">Télécharger à nouveau</button><button onclick="refreshSimulationStatus()">Actualiser la session</button></div><pre id="simulation_status" class="note">Session non chargée.</pre></div>
 </div></section>
+<!-- HISTORY_PANEL -->
 <script>
 let simulationToken = null;
 let latestData = null;
@@ -408,6 +414,33 @@ document.getElementById('logs_output').addEventListener('scroll',function(){logs
 renderGauges({});renderWallboxPhotos({});renderHealth({});renderTagsManage();renderTagsHistory();updateTagSaveState();setInterval(maj,1000);setInterval(()=>{if(latestData)renderWallboxPhotos(latestData);},100);setInterval(majSysTemp,5000);setInterval(()=>{if(simulationToken&&document.getElementById('simulation').classList.contains('active'))refreshSimulationStatus();},5000);maj();majSysTemp();chargerTags();
 </script></body></html>"""
 
+HISTORY_TAB = "<button class=\"tab\" onclick=\"showTab('history',this)\">Courbes</button>"
+HISTORY_PANEL = r'''<section id="history" class="panel"><div class="card"><h3>Courbes des courants</h3><p class="note">Chargement à la demande, limité à sept jours. Cette fonction ne modifie pas le contrôle temps réel.</p><label for="history_source">Source</label><select id="history_source"><option value="intro">Introduction générale</option><option value="appt_a">Appartement A</option><option value="appt_b">Appartement B</option></select><label for="history_range">Période</label><select id="history_range"><option value="1">24 heures</option><option value="7" selected>7 jours</option></select><div class="actions"><button onclick="chargerHistory()">Actualiser le graphique</button></div><p id="history_status" class="note">Aucune donnée chargée.</p><canvas id="history_chart" width="1000" height="360" style="width:100%;max-width:1000px;height:auto;background:#0f172a"></canvas><script>
+function drawHistory(d){
+ const canvas=document.getElementById('history_chart');if(!canvas)return;
+ const ctx=canvas.getContext('2d');const width=canvas.width;const height=canvas.height;
+ ctx.fillStyle='#0f172a';ctx.fillRect(0,0,width,height);
+ const points=Array.isArray(d.series)?d.series:[];const colors=['#38bdf8','#fbbf24','#f87171'];
+ let minimum=Infinity;let maximum=-Infinity;
+ points.forEach(point=>(point.values||[]).forEach(value=>{if(typeof value==='number'&&Number.isFinite(value)){minimum=Math.min(minimum,value);maximum=Math.max(maximum,value);}}));
+ if(!points.length||!Number.isFinite(minimum)||!Number.isFinite(maximum)){ctx.fillStyle='#94a3b8';ctx.font='14px monospace';ctx.fillText('Aucune donnée disponible',20,30);return;}
+ if(minimum===maximum){minimum-=1;maximum+=1;}
+ const pad=42;const x=index=>pad+index*(width-2*pad)/Math.max(1,points.length-1);const y=value=>height-pad-(value-minimum)*(height-2*pad)/(maximum-minimum);
+ colors.forEach((color,phase)=>{ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=2;let started=false;points.forEach((point,index)=>{const value=(point.values||[])[phase];if(typeof value!=='number'||!Number.isFinite(value)){started=false;return;}const px=x(index);const py=y(value);if(!started){ctx.moveTo(px,py);started=true;}else{ctx.lineTo(px,py);}});ctx.stroke();});
+ ctx.fillStyle='#e2e8f0';ctx.font='12px monospace';ctx.fillText(maximum.toFixed(1)+' A',4,16);ctx.fillText(minimum.toFixed(1)+' A',4,height-8);
+}
+async function chargerHistory(){
+ const source=document.getElementById('history_source').value;const days=document.getElementById('history_range').value;const status=document.getElementById('history_status');status.textContent='Chargement...';
+ try{const response=await fetch('/api/history?source='+encodeURIComponent(source)+'&days='+encodeURIComponent(days),{cache:'no-store'});const data=await response.json();if(!response.ok)throw new Error(data.error||'Erreur HTTP');drawHistory(data);status.textContent=(data.series||[]).length+' points affichés · résolution '+data.bucket_seconds+' s';}catch(error){status.textContent='Graphique indisponible : '+error.message;}
+}
+</script></div></section>'''
+
+
+def render_html():
+    tab = HISTORY_TAB if HISTORY_ENABLED else ""
+    panel = HISTORY_PANEL if HISTORY_ENABLED else ""
+    return HTML.replace("<!-- HISTORY_TAB -->", tab).replace("<!-- HISTORY_PANEL -->", panel)
+
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -447,6 +480,32 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        if path == "/api/history":
+            if not HISTORY_ENABLED:
+                self._json({"error": "Route inconnue"}, 404)
+                return
+            try:
+                query = parse_qs(urlparse(self.path).query)
+                days = float(query.get("days", ["7"])[0])
+                if not 0 < days <= 7:
+                    raise ValueError("la période doit être comprise entre 0 et 7 jours")
+                max_points = int(query.get("max_points", [str(HISTORY_MAX_POINTS)])[0])
+                import history_archive
+                end = time.time()
+                self._json(history_archive.query_history(
+                    HISTORY_DIR,
+                    source=query.get("source", ["intro"])[0],
+                    start=end - days * 86400,
+                    end=end,
+                    max_points=max_points,
+                ))
+            except ImportError:
+                self._json({"error": "Module d’historique indisponible"}, 503)
+            except (ValueError, TypeError) as exc:
+                self._json({"error": str(exc)}, 400)
+            except Exception:
+                self._json({"error": "Historique indisponible"}, 503)
+            return
         if path == "/api/data":
             try:
                 with open(STATE_FILE, "rb") as handle:
@@ -532,7 +591,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/"):
             self._json({"error": "Route inconnue"}, 404)
             return
-        self._response(200, HTML, "text/html; charset=utf-8")
+        self._response(200, render_html(), "text/html; charset=utf-8")
 
     def _stream_trace(self):
         self.send_response(200)

@@ -1,4 +1,5 @@
 import base64
+import csv
 import gzip
 import http.client
 import json
@@ -6,10 +7,12 @@ import os
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest import mock
 
 import dashboard_web
+import history_archive
 from simulation_pack import SimulationPackManager
 from tag_store import TagStore
 
@@ -197,6 +200,45 @@ class DashboardTests(unittest.TestCase):
         status, _, body = self.request("GET", "/api/simulation/status", token=access)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["state"], "IDLE")
+
+    def test_history_is_disabled_by_default(self):
+        with mock.patch.object(dashboard_web, "HISTORY_ENABLED", False):
+            status, _, body = self.request("GET", "/")
+            self.assertEqual(status, 200)
+            text = body.decode("utf-8")
+            self.assertNotIn("showTab('history'", text)
+            self.assertNotIn('id="history"', text)
+            status, _, _ = self.request("GET", "/api/history")
+            self.assertEqual(status, 404)
+
+    def test_history_ui_and_api_are_opt_in(self):
+        with tempfile.TemporaryDirectory() as directory:
+            start = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=2)
+            rows = []
+            for index in range(120):
+                timestamp = start + timedelta(minutes=index)
+                row = {"ts_iso": timestamp.isoformat().replace("+00:00", "Z")}
+                for column_index, column in enumerate(history_archive.CURRENT_COLUMNS):
+                    row[column] = index + column_index + 1
+                rows.append(row)
+            source = os.path.join(directory, "trace.csv")
+            with open(source, "w", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=history_archive.ARCHIVE_HEADER)
+                writer.writeheader()
+                writer.writerows(rows)
+            history_archive.compact_files([source], history_archive.archive_path(directory, start))
+            with mock.patch.object(dashboard_web, "HISTORY_ENABLED", True), mock.patch.object(dashboard_web, "HISTORY_DIR", directory):
+                status, _, body = self.request("GET", "/")
+                self.assertEqual(status, 200)
+                self.assertIn("showTab('history'", body.decode("utf-8"))
+                self.assertIn('id="history_chart"', body.decode("utf-8"))
+                status, _, body = self.request("GET", "/api/history?source=intro&days=1&max_points=10")
+                self.assertEqual(status, 200)
+                payload = json.loads(body)
+                self.assertEqual(payload["source"], "intro")
+                self.assertLessEqual(len(payload["series"]), 10)
+                status, _, _ = self.request("GET", "/api/history?days=8")
+                self.assertEqual(status, 400)
 
     def test_add_tag_with_label(self):
         serial = "000000000000696b7108"
