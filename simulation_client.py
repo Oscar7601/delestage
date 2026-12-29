@@ -420,8 +420,7 @@ class SimulationApp:
         root.geometry("1100x900")
         root.minsize(950, 750)
         root.configure(bg=BG)
-        root.attributes("-fullscreen", True)
-        root.bind("<Escape>", lambda _event: root.attributes("-fullscreen", False))
+        root.state("zoomed")
         root.after(100, lambda: set_dark_title_bar(root))
         self.fields = {}
         self.keba_active = tk.BooleanVar(value=False)

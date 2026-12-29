@@ -208,7 +208,8 @@ class SimulationPackTests(unittest.TestCase):
         self.assertIn('text="Quitter"', source)
         self.assertIn("daemon=False", source)
         self.assertIn("def _stop_on_close", source)
-        self.assertIn('root.attributes("-fullscreen", True)', source)
+        self.assertIn('root.state("zoomed")', source)
+        self.assertNotIn("-fullscreen", source)
         self.assertIn("root.after(1000, self.heartbeat_loop)", source)
 
     def test_gui_led_states_match_dashboard_behavior(self):
