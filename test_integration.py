@@ -215,6 +215,37 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(allocation.setpoints["B"].amp, 12)
         self.assertEqual(display.appt_b, [25.0, 25.0, 25.0])
 
+    def test_simulation_monophase_transition_does_not_stick_at_minimum(self):
+        payload = {
+            "intro": [13, 13, 13],
+            "appt_a": [3, 4, 2],
+            "appt_b": [13, 13, 13],
+            "car": {"A": 2, "B": 2},
+            "phases": {"A": 1, "B": 3},
+            "request": {"A": 16, "B": 16},
+        }
+        states = {"A": c.WallboxState("A", car_state=2), "B": c.WallboxState("B", car_state=2)}
+        for state in states.values():
+            state.simulated = True
+            state.current_valid = True
+            state.currents = [16.0, 16.0, 16.0]
+            state.setpoint = c.Setpoint(phases=3, amp=16, off=False)
+            state.health.read_ok(now=0.0)
+        previous_turn = "B"
+        for cycle in range(11):
+            base = app.simulation_measurements(payload)
+            app.prepare_simulation_states(states, payload, float(cycle))
+
+            def allocate_fn(measurements, now):
+                return c.allocate(states, measurements, previous_turn, now=now)
+
+            allocation, _ = app.allocate_simulation_cycle(
+                states, base, payload, float(cycle + 1), allocate_fn
+            )
+            previous_turn = allocation.ramp_turn
+        self.assertEqual(states["A"].setpoint.phases, 1)
+        self.assertEqual(states["A"].currents, [0.0, 16.0, 0.0])
+
     def test_simulation_respects_requested_single_phase_mapping(self):
         states = {"A": c.WallboxState("A", car_state=2), "B": c.WallboxState("B", car_state=1)}
         payload = {

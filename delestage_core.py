@@ -113,6 +113,7 @@ class WallboxState:
     last_written: object = None
     control_inhibited: bool = False
     requested_current: object = None
+    requested_phase: object = None
     simulated: bool = False
 
     @property
@@ -333,7 +334,7 @@ def ramp_free_envelope(name, states, base_a, base_b, base_intro, automatic=False
     return max(0.0, min(values))
 
 
-def candidate_setpoints(state, automatic, selected, free_normal, free_auto, normal_override=False, now=None):
+def _candidate_setpoints(state, automatic, selected, free_normal, free_auto, normal_override=False, now=None):
     if state.control_inhibited or not state.car_present or state.health.state(now) == OFFLINE:
         return [off_setpoint(state)]
     current = state.setpoint
@@ -370,6 +371,16 @@ def candidate_setpoints(state, automatic, selected, free_normal, free_auto, norm
     elif selected and healthy and state.phase_switch_ready:
         result.append(Setpoint(phases=3, amp=MIN_CHARGE_A, off=False))
     return result
+
+
+def candidate_setpoints(state, automatic, selected, free_normal, free_auto, normal_override=False, now=None):
+    candidates = _candidate_setpoints(state, automatic, selected, free_normal, free_auto, normal_override, now)
+    if not getattr(state, "simulated", False):
+        return candidates
+    requested = getattr(state, "requested_phase", None)
+    if requested not in (1, 3):
+        return candidates
+    return [candidate for candidate in candidates if candidate.off or candidate.phases == requested]
 
 
 def candidate_lists(states, base_a, base_b, base_intro, selected, normal_override=False, now=None):

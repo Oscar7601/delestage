@@ -561,6 +561,7 @@ def prepare_simulation_states(states, payload, now):
         phase_count = phases.get(name, state.setpoint.phases if state.setpoint.phases in (1, 3) else 3)
         if phase_count not in (1, 3):
             phase_count = 3
+        state.requested_phase = phase_count
         if car_state != state.car_state or (state.setpoint.off and state.setpoint.phases != phase_count):
             state.setpoint = Setpoint(phases=phase_count, amp=0, off=True)
             state.phase_switch_ready = True
