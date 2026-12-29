@@ -125,7 +125,7 @@ Pour utiliser la branche `main` après fusion de la pull request :
 
 ## Test limité du dashboard sur le NanoPi
 
-Télécharger `Test-Delestage-Dashboard.ps1` depuis la page **Files changed** de la PR #3 et l'enregistrer dans `Downloads`. Le script télécharge lui-même `Deploy-Delestage.ps1` depuis la même branche, effectue la sauvegarde, déploie les fichiers et lance uniquement le dashboard sur le port `8080`. Il refuse de continuer si `delestage.service` ou un processus `delestage_bonvillars.py` est actif.
+Télécharger `Test-Delestage-Dashboard.ps1` depuis la page **Files changed** de la PR #4 et l'enregistrer dans `Downloads`. Le script télécharge lui-même `Deploy-Delestage.ps1` depuis la même branche, effectue la sauvegarde, déploie les fichiers et lance uniquement le dashboard sur le port `8080`. Il refuse de continuer si `delestage.service` ou un processus `delestage_bonvillars.py` est actif.
 
 Exécuter le script complet depuis PowerShell :
 
