@@ -1,3 +1,4 @@
+import base64
 import gzip
 import http.client
 import json
@@ -10,6 +11,15 @@ from unittest import mock
 import dashboard_web
 from simulation_pack import SimulationPackManager
 from tag_store import TagStore
+
+
+def extract_python_pack(pack):
+    if not pack.startswith(b"@echo off"):
+        return pack
+    lines = pack.decode("ascii").splitlines()
+    start = lines.index(":PYTHON_BASE64") + 1
+    end = lines.index(":END_PYTHON_BASE64")
+    return base64.b64decode("".join(lines[start:end]))
 
 
 class DashboardTests(unittest.TestCase):
@@ -67,7 +77,7 @@ class DashboardTests(unittest.TestCase):
         for status in ("Hors-ligne", "Off", "En attente", "En charge (Normal)", "En charge (Autoconsommation)"):
             self.assertIn(status, text)
         self.assertNotIn("Les journaux et les traces sont regroupés ci-dessous.", text)
-        self.assertIn("<strong>Delestage-Simulation.py</strong>", text)
+        self.assertIn("<strong>Delestage-Simulation.bat</strong>", text)
         self.assertIn('id="mode" class="badge mode-badge err">INDISPONIBLE', text)
         self.assertNotIn('id="wall_a"', text)
         self.assertNotIn('id="wall_b"', text)
@@ -109,9 +119,12 @@ class DashboardTests(unittest.TestCase):
         access = json.loads(body)["token"]
         status, headers, pack = self.request("GET", "/api/simulation/pack", token=access)
         self.assertEqual(status, 200)
-        self.assertIn("Delestage-Simulation.py", headers["Content-Disposition"])
-        compile(pack, "Delestage-Simulation.py", "exec")
+        self.assertIn("Delestage-Simulation.bat", headers["Content-Disposition"])
+        self.assertEqual(headers["Content-Type"], "application/octet-stream")
+        python = extract_python_pack(pack)
+        compile(python, "Delestage-Simulation.pyw", "exec")
         self.assertNotIn(b"test-password", pack)
+        self.assertNotIn(b"test-password", python)
         status, _, body = self.request("GET", "/api/simulation/status", token=access)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["state"], "IDLE")
@@ -145,8 +158,9 @@ class DashboardTests(unittest.TestCase):
         access = json.loads(body)["token"]
         status, _, pack = self.request("GET", "/api/simulation/pack", token=access)
         self.assertEqual(status, 200)
-        self.assertNotIn(b"__GOE_IMAGE_BASE64__", pack)
-        compile(pack, "Delestage-Simulation.py", "exec")
+        python = extract_python_pack(pack)
+        self.assertNotIn(b"__GOE_IMAGE_BASE64__", python)
+        compile(python, "Delestage-Simulation.pyw", "exec")
 
     def test_agent_registration_and_single_session_conflict(self):
         status, _, body = self.request("POST", "/api/simulation/unlock", {"password": "test-password"})
@@ -175,7 +189,7 @@ class DashboardTests(unittest.TestCase):
     @staticmethod
     def registration_token(pack):
         import ast
-        tree = ast.parse(pack.decode("utf-8"))
+        tree = ast.parse(extract_python_pack(pack).decode("utf-8"))
         for node in tree.body:
             if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "REGISTRATION_TOKEN" for target in node.targets):
                 return ast.literal_eval(node.value)

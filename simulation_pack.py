@@ -15,6 +15,58 @@ import time
 import pam_auth
 
 
+WINDOWS_PACK_FILENAME = "Delestage-Simulation.bat"
+
+
+def _windows_launcher(content):
+    encoded = base64.b64encode(content).decode("ascii")
+    payload = [encoded[index:index + 120] for index in range(0, len(encoded), 120)]
+    extract = (
+        "powershell -NoProfile -Command "
+        "\"$lines=[System.IO.File]::ReadAllLines($env:SRC); "
+        "$start=[System.Array]::IndexOf($lines,':PYTHON_BASE64')+1; "
+        "$end=[System.Array]::IndexOf($lines,':END_PYTHON_BASE64'); "
+        "if ($start -le 0 -or $end -lt $start) { exit 2 }; "
+        "$encoded=($lines[$start..($end-1)] -join ''); "
+        "[System.IO.File]::WriteAllBytes($env:OUT,[System.Convert]::FromBase64String($encoded))\""
+    )
+    header = [
+        "@echo off",
+        "setlocal",
+        "set \"SRC=%~f0\"",
+        "set \"OUT=%TEMP%\\Delestage-Simulation.pyw\"",
+        extract,
+        "if errorlevel 1 goto :error",
+        "where pyw >nul 2>nul",
+        "if not errorlevel 1 goto :run_pyw",
+        "where pythonw >nul 2>nul",
+        "if not errorlevel 1 goto :run_pythonw",
+        "where py >nul 2>nul",
+        "if not errorlevel 1 goto :run_py",
+        "where python >nul 2>nul",
+        "if not errorlevel 1 goto :run_python",
+        "goto :error",
+        ":run_pyw",
+        "start \"\" pyw -3 \"%OUT%\"",
+        "exit /b 0",
+        ":run_pythonw",
+        "start \"\" pythonw \"%OUT%\"",
+        "exit /b 0",
+        ":run_py",
+        "start \"\" py -3 \"%OUT%\"",
+        "exit /b 0",
+        ":run_python",
+        "start \"\" python \"%OUT%\"",
+        "exit /b 0",
+        ":error",
+        "echo Python 3 with Tkinter is required. Install it and run this file again.",
+        "pause",
+        "exit /b 1",
+        ":PYTHON_BASE64",
+    ]
+    return ("\r\n".join(header + payload + [":END_PYTHON_BASE64", ""])).encode("ascii")
+
+
 class SessionBusy(Exception):
     pass
 
@@ -179,6 +231,9 @@ class SimulationPackManager:
             data["pending"] = pending
             self._write_session(data)
         return content.encode("utf-8")
+
+    def create_windows_pack(self, access_token, now=None):
+        return _windows_launcher(self.create_pack(access_token, now))
 
     def _check_session_token(self, data, token):
         expected = data.get("token_hash")

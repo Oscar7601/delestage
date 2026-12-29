@@ -133,6 +133,13 @@ Exécuter le script complet depuis PowerShell :
 & "$env:USERPROFILE\Downloads\Test-Delestage-Dashboard.ps1" -Action Start
 ```
 
+Si Windows refuse l'exécution parce que le script n'est pas signé, débloquez-le puis lancez-le avec la stratégie `RemoteSigned` pour ce processus seulement, sans modifier la stratégie globale :
+
+```powershell
+Unblock-File -Path "$env:USERPROFILE\Downloads\Test-Delestage-Dashboard.ps1"
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File "$env:USERPROFILE\Downloads\Test-Delestage-Dashboard.ps1" -Action Start
+```
+
 Le script demande les mots de passe SSH lorsque OpenSSH les demande. Il ne passe aucune liste de services à redémarrer. Une fois le test terminé, ouvrir :
 
 ```text
@@ -188,9 +195,9 @@ Le dashboard utilise volontairement HTTP sur le réseau local isolé, sans HTTPS
 
 ## Mode simulation et session technicien
 
-L'onglet **Mode simulation** demande le mot de passe du compte Linux `delestage`. Le bouton **Télécharger le pack** authentifie le technicien puis télécharge directement le fichier unique `Delestage-Simulation.py`. Le mot de passe est vérifié sur le NanoPi, transmis dans le corps d'une requête JSON et jamais journalisé ou enregistré.
+L'onglet **Mode simulation** demande le mot de passe du compte Linux `delestage`. Le bouton **Télécharger le pack** authentifie le technicien puis télécharge directement le fichier unique `Delestage-Simulation.bat`. Le mot de passe est vérifié sur le NanoPi, transmis dans le corps d'une requête JSON et jamais journalisé ou enregistré.
 
-Le technicien lance ensuite le fichier **`Delestage-Simulation.py`** sur son PC. Un double-clic peut suffire si Windows l'associe à `pythonw.exe`. Sinon, la commande PowerShell `pyw -3 .\Delestage-Simulation.py` lance la GUI sans ouvrir de terminal : `pyw` est le lanceur Python pour applications graphiques et `-3` sélectionne Python 3.
+Le technicien double-clique ensuite sur **`Delestage-Simulation.bat`**. Le lanceur extrait le pack Python dans `%TEMP%\Delestage-Simulation.pyw`, puis utilise `pyw` ou `pythonw` pour ouvrir la GUI sans terminal, avec des solutions de repli sur `py` ou `python`. Ce fonctionnement ne dépend pas de l'association Windows des fichiers `.py`. Python 3 avec Tkinter doit être installé sur le PC.
 
 Le pack contient la GUI Tkinter, l'agent de session, la photo Go-e Core et un jeton d'enregistrement à usage unique. Il est autonome : aucun second fichier n'est nécessaire sur le PC. Les deux représentations de borne utilisent la photo avec 24 LED positionnées sur l'anneau blanc. Le PC contacte le NanoPi à l'adresse configurée dans le pack ; le NanoPi apprend l'IP source du PC à chaque connexion, sans IP fixe à préconfigurer. Seule une session est acceptée à la fois. Un second pack reçoit une réponse `409` tant que la session active ou la reprise n'est pas terminée.
 
@@ -200,8 +207,8 @@ Le PC envoie un heartbeat toutes les 5 secondes. Pendant 120 secondes après le 
 
 Le pack ne contient ni mot de passe ni dépendance Python externe. Il utilise uniquement la bibliothèque standard et Tkinter. Les commandes et les animations des bornes dans sa GUI sont un aperçu visuel local ; elles ne sont pas des consignes envoyées aux vraies bornes.
 
-Pour exécuter le pack sur un PC Windows avec Python 3 et Tkinter, sans ouvrir de terminal :
+Pour exécuter le pack sur un PC Windows avec Python 3 et Tkinter, double-cliquez simplement sur `Delestage-Simulation.bat`. Si vous souhaitez lancer manuellement le fichier Python déjà extrait, vous pouvez utiliser :
 
 ```powershell
-pyw -3 .\Delestage-Simulation.py
+pyw -3 "$env:TEMP\Delestage-Simulation.pyw"
 ```

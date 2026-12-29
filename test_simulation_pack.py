@@ -55,6 +55,20 @@ class SimulationPackTests(unittest.TestCase):
         self.assertNotIn(registration, stored)
         self.assertNotIn("test-password", stored)
 
+    def test_windows_pack_contains_extractable_python(self):
+        access = self.unlock()
+        pack = self.manager.create_windows_pack(access, now=100)
+        self.assertTrue(pack.startswith(b"@echo off"))
+        self.assertIn(b"\r\n", pack)
+        self.assertIn(b"pyw -3", pack)
+        lines = pack.decode("ascii").splitlines()
+        start = lines.index(":PYTHON_BASE64") + 1
+        end = lines.index(":END_PYTHON_BASE64")
+        python = base64.b64decode("".join(lines[start:end]))
+        compile(python, "Delestage-Simulation.pyw", "exec")
+        self.assertIn(b'NANOPI_HOST = "192.168.50.1"', python)
+        self.assertNotIn(b"test-password", pack)
+
     def test_pack_embeds_the_goe_photo(self):
         access = self.unlock()
         pack = self.manager.create_pack(access, now=100)
