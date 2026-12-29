@@ -135,6 +135,36 @@ class SimulationPackTests(unittest.TestCase):
         self.manager.complete_recovery(now=223)
         self.assertEqual(self.manager.snapshot(now=223)["state"], "IDLE")
 
+    def test_advance_time_is_exact_and_does_not_extend_real_grace(self):
+        access = self.unlock()
+        token = self.registration_token(self.manager.create_pack(access, now=100))
+        self.manager.agent("register", token, "192.168.50.60", now=100)
+        self.manager.agent("start", token, "192.168.50.60", now=101)
+        self.manager.acknowledge_start(self.manager.snapshot(now=101)["session_id"], now=102)
+        before = self.manager.controller_snapshot(now=103)
+        first = self.manager.agent("advance_time", token, "192.168.50.60", {"seconds": 60}, now=103)
+        second = self.manager.agent("advance_time", token, "192.168.50.60", {"seconds": 60}, now=104)
+        self.assertEqual(first["time_offset"], 60.0)
+        self.assertEqual(second["time_offset"], 120.0)
+        self.assertEqual(second["last_heartbeat"], before["last_heartbeat"])
+        snapshot = self.manager.controller_snapshot(now=104)
+        self.assertEqual(snapshot["time_offset"], 120.0)
+        self.assertEqual(snapshot["last_heartbeat"], before["last_heartbeat"])
+        self.assertEqual(self.manager.controller_snapshot(now=222)["state"], "RECOVERY")
+        self.manager.complete_recovery(now=223)
+        self.assertEqual(self.manager.snapshot(now=223)["time_offset"], 0.0)
+
+    def test_advance_time_validation(self):
+        access = self.unlock()
+        token = self.registration_token(self.manager.create_pack(access, now=100))
+        self.manager.agent("register", token, "192.168.50.60", now=100)
+        for payload in ({"seconds": 59}, {"seconds": True}, {"seconds": 60, "extra": 1}, []):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                self.manager.agent("advance_time", token, "192.168.50.60", payload, now=101)
+        self.assertEqual(self.manager.snapshot(now=101)["time_offset"], 0.0)
+        advanced = self.manager.agent("advance_time", token, "192.168.50.60", now=101)
+        self.assertEqual(advanced["time_offset"], 60.0)
+
     def test_payload_validation(self):
         access = self.unlock()
         token = self.registration_token(self.manager.create_pack(access, now=100))
@@ -214,6 +244,9 @@ class SimulationPackTests(unittest.TestCase):
         self.assertNotIn('text="kW"', source)
         self.assertNotIn("kW |", source)
         self.assertIn('text="Quitter"', source)
+        self.assertIn('text="+1 minute"', source)
+        self.assertIn('def advance_time(self):', source)
+        self.assertIn('"advance_time", {"seconds": int(SIMULATION_TIME_STEP_S)}', source)
         self.assertIn("daemon=False", source)
         self.assertIn("def _stop_on_close", source)
         self.assertIn("self.power_id", source)

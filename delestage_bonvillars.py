@@ -24,6 +24,7 @@ from delestage_core import (
     MIN_CHARGE_A,
     NORMAL,
     OFFLINE,
+    PHASE_SWITCH_DELAY_S,
     VERSION,
     Allocation,
     Measurements,
@@ -31,9 +32,13 @@ from delestage_core import (
     WallboxState,
     allocate,
     base_values,
+    clear_phase_cooldown,
     finite_vector,
     fixed_phase,
     off_setpoint,
+    restart_phase_cooldown,
+    triphase_margin,
+    update_phase_readiness as core_update_phase_readiness,
     within_limits,
 )
 from tag_store import TagStore
@@ -58,7 +63,6 @@ SIMULATION_BOUCLE_S = 1.0
 TIMEOUT_MODBUS_S = 1.0
 TIMEOUT_HTTP_S = 1.5
 API_POLL_S = 10.0
-PHASE_SWITCH_DELAY_S = 180.0
 REG_CTRL_SENSORS = 1010
 REG_GOE_CAR_STATE = 100
 REG_GOE_AMP_L1 = 114
@@ -268,8 +272,13 @@ def read_controller(client, health, now):
 
 
 def read_wallbox(client, state, now):
+    was_simulated = state.simulated
     state.simulated = False
     state.requested_current = None
+    state.requested_phase = None
+    if was_simulated:
+        clear_phase_cooldown(state)
+        state.phase_forbidden_signature = None
     was_healthy = state.health.state(now) == HEALTHY
     try:
         car_state = lire_input(client, REG_GOE_CAR_STATE, count=1)[0]
@@ -414,20 +423,64 @@ def process_nfc(state, ip, tag_store, now, wall_now=None):
 
 
 def update_phase_readiness(state, now):
-    if state.mono_since is not None and now - state.mono_since >= PHASE_SWITCH_DELAY_S:
-        state.phase_switch_ready = True
-        state.mono_since = None
+    core_update_phase_readiness(state, now)
 
 
 def note_phase_change(state, previous, target, now):
-    if previous.off and target.off:
+    if previous.phases == target.phases:
         return
-    if previous.phases == target.phases and not previous.off == target.off:
-        if target.off:
-            return
-    if previous.phases != target.phases or (previous.off != target.off and not target.off):
-        state.phase_switch_ready = False
-        state.mono_since = now
+    if target.phases == 1:
+        restart_phase_cooldown(state, now)
+    elif not target.off:
+        clear_phase_cooldown(state)
+    state.phase_forbidden_signature = None
+
+
+def update_triphase_forbidden_events(states, measurements, now, requested_phases=None):
+    for name in ("A", "B"):
+        state = states[name]
+        if (
+            state.car_state not in (2, 3)
+            or state.control_inhibited
+            or not state.current_valid
+            or state.setpoint.phases != 1
+        ):
+            state.phase_forbidden_signature = None
+            continue
+        if isinstance(requested_phases, dict):
+            requested = requested_phases.get(name, state.requested_phase)
+        else:
+            requested = state.requested_phase
+        if requested not in (1, 3):
+            requested = 3
+        if not measurements.intro_valid or not measurements.ctrl_valid:
+            state.phase_forbidden_signature = None
+            continue
+        margin = triphase_margin(name, states, measurements)
+        margin_forbidden = margin < -0.001
+        forbidden = requested == 1 or margin_forbidden
+        margin_key = int(math.floor(margin / 0.5)) if margin_forbidden else None
+        signature = (requested, forbidden, margin_forbidden, margin_key)
+        previous = state.phase_forbidden_signature
+        restart = False
+        if previous is None:
+            restart = forbidden and (
+                state.phase_switch_ready
+                or (state.phase_cooldown_until is None and state.mono_since is None)
+            )
+        else:
+            previous_requested, previous_forbidden, previous_margin_forbidden, previous_margin = previous
+            if margin_forbidden and not previous_margin_forbidden:
+                restart = True
+            elif requested == 1 and previous_requested != 1:
+                restart = True
+            elif forbidden and not previous_forbidden:
+                restart = True
+            elif margin_forbidden and (previous_margin is None or margin_key < previous_margin):
+                restart = True
+        state.phase_forbidden_signature = signature
+        if restart:
+            restart_phase_cooldown(state, now)
 
 
 def send_setpoint(client, state, target, now, resync=False, force=False):
@@ -525,6 +578,17 @@ def recover_wallbox(client, state, now):
     return verified
 
 
+def session_time_offset(session):
+    try:
+        raw_offset = session.get("time_offset", 0.0)
+        if isinstance(raw_offset, bool):
+            return 0.0
+        offset = float(raw_offset)
+    except (AttributeError, TypeError, ValueError):
+        return 0.0
+    return offset if math.isfinite(offset) and offset >= 0 else 0.0
+
+
 def simulation_measurements(payload):
     if not isinstance(payload, dict) or not all(name in payload for name in ("intro", "appt_a", "appt_b")):
         return Measurements()
@@ -555,23 +619,31 @@ def prepare_simulation_states(states, payload, now):
     requests = payload.get("request", {}) if isinstance(payload, dict) else {}
     for name in ("A", "B"):
         state = states[name]
+        first_simulation = not state.simulated
+        previous_car_state = state.car_state
+        previous_requested_phase = state.requested_phase
+        previous_setpoint = state.setpoint
         car_state = cars.get(name, 1)
         if car_state not in (1, 2, 3, 4):
             car_state = 1
         phase_count = phases.get(name, state.setpoint.phases if state.setpoint.phases in (1, 3) else 3)
         if phase_count not in (1, 3):
             phase_count = 3
-        state.requested_phase = phase_count
-        if car_state != state.car_state or (state.setpoint.off and state.setpoint.phases != phase_count):
+        if first_simulation:
+            state.phase_forbidden_signature = None
+        if car_state != previous_car_state or (state.setpoint.off and state.setpoint.phases != phase_count):
             state.setpoint = Setpoint(phases=phase_count, amp=0, off=True)
-            state.phase_switch_ready = True
-            state.mono_since = None
-        if not state.simulated:
+            note_phase_change(state, previous_setpoint, state.setpoint, now)
+        if first_simulation:
             state.setpoint = off_setpoint(state)
             state.currents = [0.0, 0.0, 0.0]
             state.last_currents_valid = False
             state.mode = NORMAL
             state.last_rfid = None
+        if phase_count == 1 and (first_simulation or previous_requested_phase != 1):
+            restart_phase_cooldown(state, now)
+            state.phase_forbidden_signature = None
+        state.requested_phase = phase_count
         state.simulated = True
         state.car_state = car_state
         if car_state == 1:
@@ -644,7 +716,9 @@ def apply_simulation_allocation(states, allocation, payload, now):
     for name in ("A", "B"):
         state = states[name]
         target = allocation.setpoints[name]
+        previous = state.setpoint
         state.setpoint = target
+        note_phase_change(state, previous, target, now)
         state.actual = simulated_actual(target, state.car_state)
         requested = requests.get(name, 0.0)
         try:
@@ -669,7 +743,11 @@ def apply_simulation_allocation(states, allocation, payload, now):
 
 
 def allocate_simulation_cycle(states, base_measurements, payload, now, allocate_fn):
+    for state in states.values():
+        update_phase_readiness(state, now)
     control_measurements = simulation_dashboard_measurements(base_measurements, states)
+    requested_phases = payload.get("phases", {}) if isinstance(payload, dict) else {}
+    update_triphase_forbidden_events(states, control_measurements, now, requested_phases)
     allocation = allocate_fn(control_measurements, now)
     constrain_simulation_phases(states, control_measurements, allocation, payload, now)
     apply_simulation_allocation(states, allocation, payload, now)
@@ -866,6 +944,8 @@ def main():
                 logging.warning("Session de simulation illisible, reprise sûre : %s", exc)
                 session = {"state": "RECOVERY", "payload": {}}
             session_state = session.get("state", "IDLE")
+            decision_now = now
+            state_now = now
             handled = False
             measurements = None
             allocation = None
@@ -907,21 +987,23 @@ def main():
 
             if not handled and simulation_confirmed and session_state in ("ACTIVE", "GRACE"):
                 handled = True
+                decision_now = now + session_time_offset(session)
+                state_now = decision_now
                 payload = session.get("payload") or {}
                 base_measurements = simulation_measurements(payload)
-                prepare_simulation_states(states, payload, now)
+                prepare_simulation_states(states, payload, decision_now)
                 for name in ("A", "B"):
                     try:
                         process_simulation_nfc(states[name], payload, tag_store, wall_now)
                     except Exception as exc:
                         logging.warning("Scan NFC simulé ignoré sur borne %s : %s", name, exc)
                 allocation, measurements = allocate_simulation_cycle(
-                    states, base_measurements, payload, now, allocate_safe
+                    states, base_measurements, payload, decision_now, allocate_safe
                 )
                 intro_ok = measurements.intro_valid
                 ctrl_ok = measurements.ctrl_valid
-                health_se.read_ok(now)
-                health_ctrl.read_ok(now)
+                health_se.read_ok(decision_now)
+                health_ctrl.read_ok(decision_now)
                 mode_label = "SIMULATION"
 
             if not handled and not MODE_SIMU and session_state in ("RECOVERY", "STOP_REQUESTED"):
@@ -933,6 +1015,9 @@ def main():
                     for state in states.values():
                         state.control_inhibited = True
                         state.simulated = False
+                        state.requested_phase = None
+                        state.phase_forbidden_signature = None
+                        clear_phase_cooldown(state)
                         state.mode = NORMAL
                         state.resync = True
                     logging.info("Reprise production : vérification des équipements et des mesures")
@@ -970,6 +1055,7 @@ def main():
                     ctrl_ok = False
                 intro_ok = measurements.intro_valid
                 ctrl_ok = measurements.ctrl_valid
+                update_triphase_forbidden_events(states, measurements, now)
                 critical_ok = intro_ok and ctrl_ok
                 if session_state in ("IDLE", "READY"):
                     simulation_confirmed = False
@@ -1008,12 +1094,12 @@ def main():
                 previous_turn = allocation.ramp_turn
             cycle_duration = time.monotonic() - now
             try:
-                atomic_json(STATE_FILE, dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mode_label, health_se, health_ctrl, cycle_duration))
+                atomic_json(STATE_FILE, dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, state_now, mode_label, health_se, health_ctrl, cycle_duration))
             except Exception as exc:
                 logging.warning("Publication dashboard impossible : %s", exc)
             if trace is not None:
                 try:
-                    trace.write(trace_row(mode_label, measurements, states, allocation, now, health_se, health_ctrl, cycle_duration))
+                    trace.write(trace_row(mode_label, measurements, states, allocation, state_now, health_se, health_ctrl, cycle_duration))
                 except Exception as exc:
                     logging.warning("Écriture de trace impossible : %s", exc)
             sd_notify("WATCHDOG=1")

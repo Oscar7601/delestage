@@ -8,6 +8,7 @@ MAX_CHARGE_A = 16
 MIN_CHARGE_A = 6
 BOUCLE_S = 2.0
 PART_MONTEE = 0.25
+PHASE_SWITCH_DELAY_S = 180.0
 HEALTHY = "HEALTHY"
 DEGRADED = "DEGRADED"
 OFFLINE = "OFFLINE"
@@ -107,6 +108,8 @@ class WallboxState:
     nfc_initialized: bool = False
     phase_switch_ready: bool = True
     mono_since: float = None
+    phase_cooldown_until: float = None
+    phase_forbidden_signature: object = None
     phase_history: list = field(default_factory=list)
     initialized: bool = False
     resync: bool = True
@@ -215,6 +218,40 @@ def fixed_phase(name):
     return PHASE_A_1P if name == "A" else PHASE_B_1P
 
 
+def clear_phase_cooldown(state):
+    state.phase_switch_ready = True
+    state.mono_since = None
+    state.phase_cooldown_until = None
+
+
+def restart_phase_cooldown(state, now):
+    if now is None:
+        now = time.monotonic()
+    state.phase_switch_ready = False
+    state.mono_since = now
+    state.phase_cooldown_until = now + PHASE_SWITCH_DELAY_S
+
+
+def update_phase_readiness(state, now):
+    if now is None:
+        now = time.monotonic()
+    deadline = state.phase_cooldown_until
+    if deadline is None and state.mono_since is not None:
+        deadline = state.mono_since + PHASE_SWITCH_DELAY_S
+        state.phase_cooldown_until = deadline
+    if deadline is None:
+        return
+    if now >= deadline:
+        clear_phase_cooldown(state)
+    else:
+        state.phase_switch_ready = False
+
+
+def phase_switch_ready_at(state, now):
+    update_phase_readiness(state, now)
+    return state.phase_switch_ready
+
+
 def phase_currents(setpoint, name):
     result = [0.0, 0.0, 0.0]
     if setpoint.off or setpoint.amp <= 0:
@@ -308,6 +345,29 @@ def base_values(states, measurements):
     return base_a, base_b, base_intro, free_a, free_b, free_intro
 
 
+def triphase_margin(name, states, measurements):
+    base_a, base_b, base_intro, _, _, _ = base_values(states, measurements)
+    other_name = "B" if name == "A" else "A"
+    candidate = Setpoint(phases=3, amp=MIN_CHARGE_A, off=False)
+    other = states[other_name].setpoint
+    setpoint_a = candidate if name == "A" else other
+    setpoint_b = candidate if name == "B" else other
+    currents_a = phase_currents(setpoint_a, "A")
+    currents_b = phase_currents(setpoint_b, "B")
+    apartment_base = base_a if name == "A" else base_b
+    own_currents = currents_a if name == "A" else currents_b
+    margins = []
+    for index in range(3):
+        margins.append(LIMITE_BRANCHE_A - apartment_base[index] - own_currents[index])
+        margins.append(
+            LIMITE_GLOBALE_A
+            - base_intro[index]
+            - currents_a[index]
+            - currents_b[index]
+        )
+    return min(margins)
+
+
 def off_setpoint(state):
     return Setpoint(phases=state.setpoint.phases, amp=0, off=True)
 
@@ -338,7 +398,7 @@ def _candidate_setpoints(state, automatic, selected, free_normal, free_auto, nor
     if state.control_inhibited or not state.car_present or state.health.state(now) == OFFLINE:
         return [off_setpoint(state)]
     current = state.setpoint
-    phase_switch_ready = state.phase_switch_ready or getattr(state, "simulated", False)
+    phase_switch_ready = phase_switch_ready_at(state, now)
     if state.car_state == 4:
         return [current]
     result = []

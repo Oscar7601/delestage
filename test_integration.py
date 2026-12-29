@@ -318,6 +318,8 @@ class IntegrationTests(unittest.TestCase):
         state.currents = [0.0, 0.0, 6.0]
         state.setpoint = c.Setpoint(phases=1, amp=6, off=False)
         state.phase_switch_ready = False
+        state.mono_since = 0.0
+        state.phase_cooldown_until = 1.0
         state.health.read_ok(now=0.0)
         base = app.simulation_measurements(payload)
         app.prepare_simulation_states(states, payload, 1.0)
@@ -327,6 +329,75 @@ class IntegrationTests(unittest.TestCase):
         )
         self.assertEqual(allocation.setpoints["B"].phases, 3)
         self.assertEqual(state.currents, [6.0, 6.0, 6.0])
+
+    def test_simulation_phase_cooldown_boundary(self):
+        payload = {
+            "intro": [0, 0, 0],
+            "appt_a": [0, 0, 0],
+            "appt_b": [0, 0, 0],
+            "car": {"A": 2, "B": 1},
+            "phases": {"A": 3, "B": 3},
+            "request": {"A": 16, "B": 0},
+        }
+        states = {"A": c.WallboxState("A", car_state=2), "B": c.WallboxState("B", car_state=1)}
+        state = states["A"]
+        state.simulated = True
+        state.current_valid = True
+        state.currents = [0.0, 6.0, 0.0]
+        state.last_currents_valid = True
+        state.setpoint = c.Setpoint(phases=1, amp=6, off=False)
+        state.requested_phase = 3
+        state.phase_switch_ready = False
+        state.mono_since = 0.0
+        state.phase_cooldown_until = 180.0
+        states["B"].current_valid = True
+        for state in states.values():
+            state.health.read_ok(now=0.0)
+        base = app.simulation_measurements(payload)
+        for now, expected in ((179.0, 1), (180.0, 3)):
+            app.prepare_simulation_states(states, payload, now)
+            allocation, _ = app.allocate_simulation_cycle(
+                states, base, payload, now,
+                lambda measurements, clock: c.allocate(states, measurements, "A", now=clock),
+            )
+            self.assertEqual(allocation.setpoints["A"].phases, expected)
+
+    def test_phase_cooldowns_are_independent_and_reset_per_event(self):
+        states = {
+            "A": c.WallboxState("A", car_state=2),
+            "B": c.WallboxState("B", car_state=2),
+        }
+        states["A"].currents = [0.0, 6.0, 0.0]
+        states["B"].currents = [0.0, 0.0, 6.0]
+        for state in states.values():
+            state.current_valid = True
+            state.setpoint = c.Setpoint(phases=1, amp=6, off=False)
+            state.requested_phase = 3
+            state.health.read_ok(now=100.0)
+        measurements = c.Measurements(
+            intro=[20, 20, 20],
+            appt_a=[30, 20, 20],
+            appt_b=[0, 0, 0],
+            intro_valid=True,
+            ctrl_valid=True,
+        )
+        app.update_triphase_forbidden_events(states, measurements, 100.0, {"A": 3, "B": 3})
+        self.assertEqual(states["A"].phase_cooldown_until, 280.0)
+        self.assertIsNone(states["B"].phase_cooldown_until)
+        app.update_triphase_forbidden_events(states, measurements, 110.0, {"A": 3, "B": 1})
+        self.assertEqual(states["A"].phase_cooldown_until, 280.0)
+        self.assertEqual(states["B"].phase_cooldown_until, 290.0)
+        measurements.appt_a[0] = 31
+        app.update_triphase_forbidden_events(states, measurements, 120.0, {"A": 3, "B": 3})
+        self.assertEqual(states["A"].phase_cooldown_until, 300.0)
+        self.assertEqual(states["B"].phase_cooldown_until, 290.0)
+        app.update_triphase_forbidden_events(states, measurements, 130.0, {"A": 1, "B": 3})
+        self.assertEqual(states["A"].phase_cooldown_until, 310.0)
+        self.assertEqual(states["B"].phase_cooldown_until, 290.0)
+        measurements.appt_a[0] = 32
+        app.update_triphase_forbidden_events(states, measurements, 140.0, {"A": 1, "B": 3})
+        self.assertEqual(states["A"].phase_cooldown_until, 320.0)
+        self.assertEqual(states["B"].phase_cooldown_until, 290.0)
 
     def test_simulation_respects_requested_single_phase_mapping(self):
         states = {"A": c.WallboxState("A", car_state=2), "B": c.WallboxState("B", car_state=1)}

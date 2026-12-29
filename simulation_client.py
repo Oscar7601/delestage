@@ -17,6 +17,7 @@ REGISTRATION_TOKEN = "__REGISTRATION_TOKEN__"
 GOE_IMAGE_BASE64 = "__GOE_IMAGE_BASE64__"
 URL = "http://%s:%s/api/simulation/agent" % (NANOPI_HOST, NANOPI_PORT)
 DATA_URL = "http://%s:%s/api/data" % (NANOPI_HOST, NANOPI_PORT)
+SIMULATION_TIME_STEP_S = 60.0
 
 GOE_IMAGE_WIDTH = 800
 GOE_IMAGE_HEIGHT = 1280
@@ -285,7 +286,7 @@ class SimulationClient:
             try:
                 result = self.request(action, payload)
                 if self.closing:
-                    if action in ("register", "start", "heartbeat"):
+                    if action in ("register", "start", "heartbeat", "advance_time"):
                         self._stop_on_close()
                     return
                 self.app.after(0, lambda: self.succeeded(action, result))
@@ -307,7 +308,7 @@ class SimulationClient:
         elif action == "start":
             self.active = result.get("state") == "ACTIVE"
             self.start_heartbeat()
-        elif action == "heartbeat":
+        elif action in ("heartbeat", "advance_time"):
             self.active = result.get("state") == "ACTIVE"
         elif action == "stop":
             self.active = False
@@ -336,6 +337,15 @@ class SimulationClient:
     def stop(self):
         if self.registered:
             self.run("stop")
+
+    def advance_time(self):
+        if not self.registered or not self.active:
+            self.app.show_error("La session doit être active pour avancer le temps simulé.")
+            return
+        if self.busy:
+            self.app.show_error("Une requête est en cours, réessayez dans un instant.")
+            return
+        self.run("advance_time", {"seconds": int(SIMULATION_TIME_STEP_S)})
 
     def start_heartbeat(self):
         if not self.heartbeat_active and not self.closing:
@@ -649,9 +659,10 @@ class SimulationApp:
         ttk.Button(actions, text="Arrêter", command=self.client.stop).pack(side=tk.LEFT, padx=3)
         ttk.Button(actions, text="Quitter", command=self.close).pack(side=tk.LEFT, padx=3)
         ttk.Button(actions, text="Actualiser", command=self.client.heartbeat).pack(side=tk.LEFT, padx=3)
+        ttk.Button(actions, text="+1 minute", command=self.client.advance_time).pack(side=tk.LEFT, padx=3)
         ttk.Label(
             frame,
-            text="Le démarrage est demandé à l'ouverture. Le NanoPi reste maître des bornes réelles et confirme SIMULATION après vérification Off. Le bouton Quitter ou la croix rouge envoie immédiatement la demande de retour à ACTIF.",
+            text="Le démarrage est demandé à l'ouverture. Le NanoPi reste maître des bornes réelles et confirme SIMULATION après vérification Off. Le bouton +1 minute avance uniquement l'horloge de simulation ; Quitter ou la croix rouge demande immédiatement le retour à ACTIF.",
             wraplength=1040,
         ).pack(anchor=tk.W, pady=4)
 
@@ -840,6 +851,9 @@ class SimulationApp:
         peer = result.get("peer_ip") or "?"
         grace = result.get("grace_remaining")
         suffix = "" if grace is None else " · reconnexion %.0f s" % grace
+        offset = result.get("time_offset")
+        if isinstance(offset, (int, float)) and offset > 0:
+            suffix += " · temps simulé +%.0f s" % offset
         self.status.set("Session %s · PC %s%s" % (state, peer, suffix))
         self.update_preview()
 

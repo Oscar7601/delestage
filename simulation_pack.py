@@ -16,6 +16,7 @@ import pam_auth
 
 
 WINDOWS_PACK_FILENAME = "Delestage-Simulation.bat"
+SIMULATION_TIME_STEP_S = 60.0
 
 
 def _windows_launcher(content):
@@ -153,13 +154,17 @@ class SimulationPackManager:
             with open(self.state_file, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
         except FileNotFoundError:
-            return {"state": "IDLE", "pending": {}}
+            return {"state": "IDLE", "pending": {}, "time_offset": 0.0}
         except (OSError, json.JSONDecodeError) as exc:
             raise RuntimeError("État de simulation illisible") from exc
         if not isinstance(data, dict) or not isinstance(data.get("state"), str):
             raise RuntimeError("État de simulation invalide")
         if not isinstance(data.get("pending", {}), dict):
             raise RuntimeError("Jetons de simulation invalides")
+        offset = data.get("time_offset", 0.0)
+        if isinstance(offset, bool) or not isinstance(offset, (int, float)) or not math.isfinite(float(offset)) or offset < 0:
+            raise RuntimeError("Horloge de simulation invalide")
+        data["time_offset"] = float(offset)
         return data
 
     def _write_session(self, data):
@@ -192,6 +197,7 @@ class SimulationPackManager:
             "last_heartbeat": last,
             "started_at": data.get("started_at"),
             "grace_remaining": grace,
+            "time_offset": data.get("time_offset", 0.0),
         }
 
     def snapshot(self, now=None):
@@ -218,6 +224,7 @@ class SimulationPackManager:
                 "last_heartbeat": last,
                 "grace_remaining": grace,
                 "payload": data.get("payload", {}),
+                "time_offset": data.get("time_offset", 0.0),
             }
 
     def status(self, access_token, now=None):
@@ -350,6 +357,7 @@ class SimulationPackManager:
                     "last_heartbeat": now,
                     "started_at": now,
                     "payload": {},
+                    "time_offset": 0.0,
                     "pending": pending,
                 }
                 data["pending"].pop(token_hash, None)
@@ -379,6 +387,28 @@ class SimulationPackManager:
             data["last_heartbeat"] = now
             if payload is not None:
                 data["payload"] = self._payload(payload)
+            self._write_session(data)
+            return self._public_session(data, now)
+
+    def _advance_time(self, token, peer_ip, payload, now):
+        if payload is None:
+            payload = {"seconds": SIMULATION_TIME_STEP_S}
+        if not isinstance(payload, dict) or set(payload) != {"seconds"}:
+            raise ValueError("Avance de temps invalide")
+        seconds = payload["seconds"]
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not math.isfinite(float(seconds)) or float(seconds) != SIMULATION_TIME_STEP_S:
+            raise ValueError("L’avance doit être de 60 secondes")
+        with self._session_lock():
+            data = self._read_session()
+            self._check_session_token(data, token)
+            state = data.get("state")
+            if state not in ("READY", "START_REQUESTED", "ACTIVE", "GRACE"):
+                raise PermissionError("La session ne permet pas d’avancer le temps")
+            if self._expired(data, now, self.grace_seconds):
+                data["state"] = "RECOVERY"
+                self._write_session(data)
+                raise PermissionError("Session expirée : reprise de production requise")
+            data["time_offset"] = float(data.get("time_offset", 0.0)) + SIMULATION_TIME_STEP_S
             self._write_session(data)
             return self._public_session(data, now)
 
@@ -445,6 +475,7 @@ class SimulationPackManager:
                 "last_heartbeat": None,
                 "started_at": None,
                 "payload": {},
+                "time_offset": 0.0,
                 "pending": data.get("pending", {}),
             }
             self._write_session(data)
@@ -460,6 +491,8 @@ class SimulationPackManager:
             return self._heartbeat(token, peer_ip, payload, now)
         if action == "start":
             return self._start(token, now)
+        if action == "advance_time":
+            return self._advance_time(token, peer_ip, payload, now)
         if action == "stop":
             return self._stop(token, now)
         raise ValueError("Action de simulation inconnue")
