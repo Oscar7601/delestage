@@ -246,7 +246,7 @@ class SimulationPackManager:
             return {}
         if not isinstance(payload, dict):
             raise ValueError("Charge de simulation invalide")
-        allowed = {"intro", "appt_a", "appt_b", "car", "nfc"}
+        allowed = {"intro", "appt_a", "appt_b", "car", "phases", "nfc", "keba_b"}
         if set(payload) - allowed:
             raise ValueError("Champ de simulation inconnu")
         try:
@@ -275,6 +275,15 @@ class SimulationPackManager:
             for value in cars.values():
                 if isinstance(value, bool) or not isinstance(value, int) or value not in (1, 2, 3, 4):
                     raise ValueError("État de voiture invalide")
+        if "phases" in payload:
+            phases = payload["phases"]
+            if not isinstance(phases, dict) or set(phases) - {"A", "B"}:
+                raise ValueError("Mode de phases invalide")
+            for value in phases.values():
+                if isinstance(value, bool) or not isinstance(value, int) or value not in (1, 3):
+                    raise ValueError("Mode de phases invalide")
+        if "keba_b" in payload and not isinstance(payload["keba_b"], bool):
+            raise ValueError("État Keba invalide")
         if "nfc" in payload:
             nfc = payload["nfc"]
             if not isinstance(nfc, dict) or set(nfc) != {"wallbox", "serial"}:

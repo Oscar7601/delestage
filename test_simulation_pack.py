@@ -98,7 +98,14 @@ class SimulationPackTests(unittest.TestCase):
             "heartbeat",
             first,
             "192.168.50.60",
-            {"intro": [1, 2, 3], "appt_a": [4, 5, 6], "appt_b": [0, 0, 0], "car": {"A": 2, "B": 1}},
+            {
+                "intro": [1, 2, 3],
+                "appt_a": [4, 5, 6],
+                "appt_b": [0, 0, 0],
+                "car": {"A": 2, "B": 1},
+                "phases": {"A": 1, "B": 3},
+                "keba_b": True,
+            },
             now=102,
         )
         self.assertEqual(heartbeat["state"], "READY")
@@ -135,7 +142,10 @@ class SimulationPackTests(unittest.TestCase):
             {"intro": [0, float("nan"), 0]},
             {"appt_a": [-1, 0, 0]},
             {"car": {"A": 9}},
+            {"phases": {"A": 2}},
+            {"phases": {"A": True}},
             {"nfc": {"wallbox": "C", "serial": "b1269277"}},
+            {"keba_b": 1},
         ]
         for payload in invalid_payloads:
             with self.subTest(payload=payload), self.assertRaises(ValueError):

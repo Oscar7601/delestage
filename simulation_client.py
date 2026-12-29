@@ -23,6 +23,13 @@ GOE_RING_CENTER_X = 399.3186570662448
 GOE_RING_CENTER_Y = 868.5275352648889
 GOE_RING_RADIUS = 272.443792665552
 GOE_LED_COUNT = 24
+CAR_OPTIONS = (
+    ("Pas de voiture branchée", "absent"),
+    ("Voiture branchée compatible triphasé", "triphase"),
+    ("Voiture branchée monophasé uniquement", "monophase"),
+    ("Voiture branchée mais pas de charge demandée (en pause)", "pause"),
+)
+CAR_STATES = {"absent": 1, "triphase": 2, "monophase": 2, "pause": 4}
 
 
 def load_goe_photo():
@@ -261,9 +268,10 @@ class SimulationApp:
     def __init__(self, root):
         self.root = root
         root.title("Délestage — Simulation technicien")
-        root.geometry("1100x900")
-        root.minsize(900, 720)
+        root.geometry("1200x1050")
+        root.minsize(1000, 800)
         self.fields = {}
+        self.keba_b = tk.BooleanVar(value=False)
         self.status = tk.StringVar(value="Session non enregistrée")
         self.error = tk.StringVar(value="")
         self.nfc_pending = False
@@ -286,42 +294,64 @@ class SimulationApp:
         ttk.Label(frame, textvariable=self.error, foreground="red").pack(anchor=tk.W)
         measurements = ttk.LabelFrame(frame, text="Mesures simulées (A)", padding=8)
         measurements.pack(fill=tk.X, pady=8)
-        for row, (name, label) in enumerate((
-            ("intro", "Introduction L1/L2/L3"),
-            ("appt_a", "Appartement A L1/L2/L3"),
-            ("appt_b", "Appartement B L1/L2/L3"),
+        for column, (name, label, minimum, maximum) in enumerate((
+            ("intro", "Introduction générale", -63, 63),
+            ("appt_a", "Appartement A", 0, 35),
+            ("appt_b", "Appartement B", 0, 35),
         )):
-            ttk.Label(measurements, text=label).grid(row=row, column=0, sticky=tk.W)
+            group = ttk.LabelFrame(measurements, text=label, padding=6)
+            group.grid(row=0, column=column, padx=6, sticky="nsew")
+            measurements.columnconfigure(column, weight=1, uniform="measurements")
             for index in range(3):
-                entry = ttk.Entry(measurements, width=8)
-                entry.insert(0, "0")
-                entry.grid(row=row, column=index + 1, padx=3, pady=3)
-                entry.bind("<KeyRelease>", lambda _event: self.update_preview())
-                self.fields["%s_%d" % (name, index)] = entry
-        for row, (name, label) in enumerate((
-            ("car_a", "Voiture A (1 à 4)"),
-            ("car_b", "Voiture B (1 à 4)"),
-        ), start=3):
-            ttk.Label(measurements, text=label).grid(row=row, column=0, sticky=tk.W)
-            entry = ttk.Entry(measurements, width=8)
-            entry.insert(0, "1")
-            entry.grid(row=row, column=1, padx=3, pady=3)
-            entry.bind("<KeyRelease>", lambda _event: self.update_preview())
-            self.fields[name] = entry
-        for row, name, label in ((5, "a", "Courant simulé A (0–16 A)"), (6, "b", "Courant simulé B (0–16 A)")):
-            ttk.Label(measurements, text=label).grid(row=row, column=0, sticky=tk.W)
-            entry = ttk.Entry(measurements, width=8)
-            entry.insert(0, "0")
-            entry.grid(row=row, column=1, padx=3, pady=3)
-            entry.bind("<KeyRelease>", lambda _event: self.update_preview())
-            self.fields["amp_" + name] = entry
-        for row, name, label in ((7, "a", "Phases simulées A"), (8, "b", "Phases simulées B")):
-            ttk.Label(measurements, text=label).grid(row=row, column=0, sticky=tk.W)
-            combo = ttk.Combobox(measurements, values=["1", "3"], state="readonly", width=6)
-            combo.set("3")
-            combo.grid(row=row, column=1, padx=3, pady=3)
-            combo.bind("<<ComboboxSelected>>", lambda _event: self.update_preview())
-            self.fields["phase_" + name] = combo
+                variable = tk.DoubleVar(value=0.0)
+                self.fields["%s_%d" % (name, index)] = variable
+                scale = tk.Scale(
+                    group,
+                    from_=minimum,
+                    to=maximum,
+                    resolution=0.5,
+                    orient=tk.HORIZONTAL,
+                    showvalue=True,
+                    label="L%d" % (index + 1),
+                    variable=variable,
+                    command=lambda _value: self.update_preview(),
+                )
+                scale.pack(fill=tk.X, pady=2)
+        states = ttk.LabelFrame(frame, text="État des voitures et bornes", padding=8)
+        states.pack(fill=tk.X, pady=8)
+        for column, name, label in ((0, "a", "Appartement A"), (1, "b", "Appartement B")):
+            group = ttk.LabelFrame(states, text=label, padding=6)
+            group.grid(row=0, column=column, padx=6, sticky="nsew")
+            states.columnconfigure(column, weight=1, uniform="cars")
+            self.fields["car_" + name] = tk.StringVar(value="absent")
+            for text, value in CAR_OPTIONS:
+                ttk.Radiobutton(
+                    group,
+                    text=text,
+                    variable=self.fields["car_" + name],
+                    value=value,
+                    command=self.update_preview,
+                ).pack(anchor=tk.W)
+            self.fields["amp_" + name] = tk.DoubleVar(value=0.0)
+            scale = tk.Scale(
+                group,
+                from_=0,
+                to=16,
+                resolution=0.5,
+                orient=tk.HORIZONTAL,
+                showvalue=True,
+                label="Courant borne (A)",
+                variable=self.fields["amp_" + name],
+                command=lambda _value: self.update_preview(),
+            )
+            scale.pack(fill=tk.X, pady=(6, 0))
+            if name == "b":
+                ttk.Checkbutton(
+                    group,
+                    text="Borne Keba : charge 3P / 13 A",
+                    variable=self.keba_b,
+                    command=self.update_preview,
+                ).pack(anchor=tk.W, pady=(6, 0))
         wallboxes = ttk.LabelFrame(frame, text="Aperçu visuel local — Go-e Core", padding=8)
         wallboxes.pack(fill=tk.X, pady=8)
         row = ttk.Frame(wallboxes)
@@ -357,22 +387,25 @@ class SimulationApp:
         ).pack(anchor=tk.W, pady=8)
 
     def vector(self, name):
-        try:
-            return [float(self.fields["%s_%d" % (name, index)].get()) for index in range(3)]
-        except ValueError as exc:
-            raise ValueError("Mesures numériques invalides pour %s." % name) from exc
+        return [round(float(self.fields["%s_%d" % (name, index)].get()) * 2) / 2 for index in range(3)]
+
+    def phase_count(self, name):
+        return 1 if self.fields["car_" + name].get() == "monophase" else 3
 
     def payload(self):
-        try:
-            car_a = int(self.fields["car_a"].get())
-            car_b = int(self.fields["car_b"].get())
-        except ValueError as exc:
-            raise ValueError("Les états de voiture doivent être numériques.") from exc
         payload = {
             "intro": self.vector("intro"),
             "appt_a": self.vector("appt_a"),
             "appt_b": self.vector("appt_b"),
-            "car": {"A": car_a, "B": car_b},
+            "car": {
+                "A": CAR_STATES[self.fields["car_a"].get()],
+                "B": CAR_STATES[self.fields["car_b"].get()],
+            },
+            "phases": {
+                "A": self.phase_count("a"),
+                "B": self.phase_count("b"),
+            },
+            "keba_b": bool(self.keba_b.get()),
         }
         if self.nfc_pending:
             serial = self.nfc_serial.get().strip().lower()
@@ -384,16 +417,11 @@ class SimulationApp:
 
     def update_preview(self):
         for name in ("a", "b"):
-            try:
-                car = int(self.fields["car_" + name].get())
-                amp = float(self.fields["amp_" + name].get())
-                phases = int(self.fields["phase_" + name].get())
-                if car not in (1, 2, 3, 4) or phases not in (1, 3) or not 0 <= amp <= 16:
-                    continue
-            except (ValueError, tk.TclError):
-                continue
-            connected = car in (2, 3, 4)
-            paused = car in (3, 4) or amp <= 0.2
+            choice = self.fields["car_" + name].get()
+            amp = float(self.fields["amp_" + name].get())
+            phases = self.phase_count(name)
+            connected = choice in ("triphase", "monophase", "pause")
+            paused = choice == "pause" or amp <= 0.2
             current = 0.0 if paused else amp
             power = current * (3 if phases == 3 else 1) * 0.230
             self.goe_widgets[name].mettre_a_jour(connected, paused, phases, current, power)
