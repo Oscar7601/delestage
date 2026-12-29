@@ -4,10 +4,12 @@ import csv
 import gzip
 import json
 import logging
+import math
 import os
 import socket
 import struct
 import sys
+import threading
 import time
 import urllib.request
 from datetime import datetime
@@ -50,6 +52,7 @@ UNIT_ID = 1
 BOUCLE_S = 2.0
 TIMEOUT_MODBUS_S = 1.0
 TIMEOUT_HTTP_S = 1.5
+API_POLL_S = 10.0
 PHASE_SWITCH_DELAY_S = 180.0
 REG_CTRL_SENSORS = 1010
 REG_GOE_CAR_STATE = 100
@@ -300,6 +303,49 @@ def read_wallbox(client, state, now):
         return False
 
 
+def api_amp(value):
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number) or not 0 <= number <= 32:
+        return None
+    return number
+
+
+def api_status(data):
+    if not isinstance(data, dict):
+        return {"valid": False}
+    allowed = api_amp(data.get("acu"))
+    requested = api_amp(data.get("amp"))
+    return {
+        "valid": allowed is not None or requested is not None,
+        "allowed_current": allowed,
+        "requested_current": requested,
+        "car_state": data.get("car"),
+        "allow_charging": data.get("alw"),
+        "adapter_16a": data.get("adi"),
+    }
+
+
+def http_status(ip):
+    error = None
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for filter_value in ("lrr,car,acu,amp,alw,adi", "lrr,car"):
+        url = "http://%s/api/status?filter=%s" % (ip, filter_value)
+        try:
+            with opener.open(url, timeout=TIMEOUT_HTTP_S) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            if not isinstance(data, dict) or data.get("success") is False:
+                raise ValueError("réponse API invalide")
+            return True, data
+        except Exception as exc:
+            error = exc
+    return False, {"error": str(error)}
+
+
 def http_lrr(ip):
     url = "http://%s/api/status?filter=lrr,car" % ip
     try:
@@ -308,6 +354,14 @@ def http_lrr(ip):
         return True, data.get("lrr")
     except Exception:
         return False, None
+
+
+def update_api_status(state, ip):
+    http_ok, data = http_status(ip)
+    if http_ok:
+        state.api = api_status(data)
+    else:
+        state.api = {"valid": False, "error": data.get("error", "API indisponible")}
 
 
 def process_nfc(state, ip, tag_store, now, wall_now=None):
@@ -506,6 +560,24 @@ def trace_row(mode_label, measurements, states, allocation, now, health_se=None,
     return row
 
 
+def start_api_poll(states, name, ip, busy, lock):
+    with lock:
+        if busy[name]:
+            return
+        busy[name] = True
+
+    def worker():
+        try:
+            update_api_status(states[name], ip)
+        except Exception as exc:
+            states[name].api = {"valid": False, "error": str(exc)}
+        finally:
+            with lock:
+                busy[name] = False
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
 def main():
     mode_label = "SIMULATION" if MODE_SIMU else "ACTIF"
     logging.info("Démarrage du délestage [%s] version %s", mode_label, VERSION)
@@ -528,10 +600,17 @@ def main():
     health_se = Health()
     health_ctrl = Health()
     previous_turn = None
+    api_busy = {"A": False, "B": False}
+    api_lock = threading.Lock()
+    next_api_poll = 0.0
     try:
         sd_notify("READY=1")
         while True:
             now = time.monotonic()
+            if not MODE_SIMU and now >= next_api_poll:
+                next_api_poll = now + API_POLL_S
+                for name, ip in (("A", IP_WALLBOX_A), ("B", IP_WALLBOX_B)):
+                    start_api_poll(states, name, ip, api_busy, api_lock)
             intro, intro_ok = read_inverter(clients["se"], health_se, now)
             appt_a, appt_b, ctrl_ok = read_controller(clients["ctrl"], health_ctrl, now)
             critical_ok = intro_ok and ctrl_ok

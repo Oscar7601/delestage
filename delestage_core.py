@@ -98,6 +98,7 @@ class WallboxState:
     mode: str = NORMAL
     setpoint: Setpoint = field(default_factory=Setpoint)
     actual: dict = field(default_factory=dict)
+    api: dict = field(default_factory=dict)
     last_tag: str = None
     last_tag_scan: float = None
     auto_blocked_cycles: int = 0
@@ -163,6 +164,7 @@ class WallboxState:
             "mode": self.mode,
             "setpoint": self.setpoint.as_dict(),
             "actual": self.actual,
+            "api": self.api,
             "last_tag": self.last_tag,
             "last_tag_scan": self.last_tag_scan,
             "auto_blocked_cycles": self.auto_blocked_cycles,

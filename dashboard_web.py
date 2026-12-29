@@ -63,7 +63,7 @@ const GOE_RING_CENTER_X = 399.3186570662448;
 const GOE_RING_CENTER_Y = 868.5275352648889;
 const GOE_RING_RADIUS = 272.443792665552;
 function goeLedStyle(index){const angle=(index*(360/GOE_LED_COUNT)-90)*Math.PI/180;const x=(GOE_RING_CENTER_X+GOE_RING_RADIUS*Math.cos(angle))/GOE_IMAGE_WIDTH*100;const y=(GOE_RING_CENTER_Y+GOE_RING_RADIUS*Math.sin(angle))/GOE_IMAGE_HEIGHT*100;return `left:${x.toFixed(4)}%;top:${y.toFixed(4)}%;`;}
-function goePhotoCard(w){const name=esc(w.name);const leds=Array.from({length:GOE_LED_COUNT},(_,index)=>`<span class="goe-led" style="${goeLedStyle(index)}"></span>`).join('');return `<div class="card goe-photo-card" data-photo-card="${name}"><div class="goe-info"><h3>Borne ${name}</h3><p class="note photo-details"><span class="badge" data-photo-status>Statut : --</span><br><span data-photo-mode>Mode : --</span><br><span data-photo-automate>Mode automate : --</span><br><span data-photo-health>Santé : --</span><br><span data-photo-current>Courants mesurés L1/L2/L3 : --</span><br><span data-photo-setpoint>Consigne automate L1/L2/L3 : --</span><br><span data-photo-power>Puissance : -- kW</span></p><p class="note photo-legend">Consigne = demande de l’automate · Courants = mesure réelle de la borne</p></div><div class="goe-photo"><img src="/api/goe-core.png" alt="Go-e Core ${name}">${leds}</div></div>`;}
+function goePhotoCard(w){const name=esc(w.name);const leds=Array.from({length:GOE_LED_COUNT},(_,index)=>`<span class="goe-led" style="${goeLedStyle(index)}"></span>`).join('');return `<div class="card goe-photo-card" data-photo-card="${name}"><div class="goe-info"><h3>Borne ${name}</h3><p class="note photo-details"><span class="badge" data-photo-status>Statut : --</span><br><span data-photo-mode>Mode : --</span><br><span data-photo-automate>Mode automate : --</span><br><span data-photo-health>Santé : --</span><br><span data-photo-current>Courants mesurés L1/L2/L3 : --</span><br><span data-photo-setpoint>Consigne automate L1/L2/L3 : --</span><br><span data-photo-power>Puissance : -- kW</span><br><span data-photo-api>API : --</span></p><p class="note photo-legend">Consigne = demande de l’automate · Courants = mesure réelle de la borne</p></div><div class="goe-photo"><img src="/api/goe-core.png" alt="Go-e Core ${name}">${leds}</div></div>`;}
 function wallboxOff(w){if(!w.setpoint)return true;const actual=w.actual?(w.actual['337']!==undefined?w.actual['337']:w.actual[337]):undefined;return actual===undefined?Boolean(w.setpoint.off):Number(actual)===1;}
 function wallboxStatus(w){
  if(!w)return {text:'Indisponible',cls:'err'};
@@ -135,6 +135,10 @@ function renderWallboxPhotos(d){
   card.querySelector('[data-photo-current]').textContent=`Courants mesurés L1/L2/L3 : ${currentText}`;
   card.querySelector('[data-photo-setpoint]').textContent=`Consigne automate L1/L2/L3 : ${setpointText}`;
   card.querySelector('[data-photo-power]').textContent=`Puissance : ${powerText} kW`;
+  const api=w.api||{};
+  const apiValue=value=>value===null||value===undefined||value===''?'—':`${Number(value).toFixed(1)} A`;
+  const apiText=api.valid?`acu ${apiValue(api.allowed_current)} · amp ${apiValue(api.requested_current)}`:'indisponible';
+  card.querySelector('[data-photo-api]').textContent=`API : ${apiText}`;
  }
 }
 function gaugeRow(name,label,value,max,target,limit,step,min=0){

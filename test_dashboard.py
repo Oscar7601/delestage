@@ -84,6 +84,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("data-photo-automate", text)
         self.assertIn("data-photo-health", text)
         self.assertIn("data-photo-power", text)
+        self.assertIn("data-photo-api", text)
         self.assertIn("Courants mesurés L1/L2/L3", text)
         self.assertIn("Consigne automate L1/L2/L3", text)
         self.assertIn("goeLedColors", text)

@@ -105,6 +105,7 @@ class SimulationPackTests(unittest.TestCase):
                 "appt_b": [0, 0, 0],
                 "car": {"A": 2, "B": 1},
                 "phases": {"A": 1, "B": 3},
+                "request": {"A": 10, "B": 6.5},
             },
             now=102,
         )
@@ -144,6 +145,10 @@ class SimulationPackTests(unittest.TestCase):
             {"car": {"A": 9}},
             {"phases": {"A": 2}},
             {"phases": {"A": True}},
+            {"request": {"A": -1}},
+            {"request": {"A": 17}},
+            {"request": {"A": True}},
+            {"request": {"C": 1}},
             {"nfc": {"wallbox": "C", "serial": "b1269277"}},
             {"keba_b": True},
             {"keba_b": 1},
@@ -156,7 +161,7 @@ class SimulationPackTests(unittest.TestCase):
         path = os.path.join(os.path.dirname(__file__), "simulation_client.py")
         with open(path, encoding="utf-8") as handle:
             tree = ast.parse(handle.read(), filename=path)
-        names = {"delivered_current", "aggregate_appt_b"}
+        names = {"delivered_current", "aggregate_appt_b", "format_amp"}
         functions = [
             node for node in tree.body
             if isinstance(node, ast.FunctionDef) and node.name in names
@@ -172,6 +177,9 @@ class SimulationPackTests(unittest.TestCase):
         self.assertEqual(delivered(10, 6, True, False), 6)
         self.assertEqual(delivered(10, 6, False, False), 0)
         self.assertEqual(delivered(10, 6, True, True), 0)
+        self.assertIsNone(delivered(None, 10, True, False))
+        self.assertEqual(namespace["format_amp"](None), "indisponible")
+        self.assertEqual(namespace["format_amp"]("invalid"), "indisponible")
 
     def test_pending_pack_survives_dashboard_restart(self):
         access = self.unlock()

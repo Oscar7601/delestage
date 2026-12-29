@@ -76,6 +76,32 @@ class IntegrationTests(unittest.TestCase):
         self.assertTrue(app.read_wallbox(client, state, 10.0))
         self.assertEqual(state.currents, [1.2, 3.4, 5.6])
 
+    def test_api_status_distinguishes_allowed_and_requested_current(self):
+        status = app.api_status({"acu": "6", "amp": "16", "car": "2", "alw": 1, "adi": 0})
+        self.assertTrue(status["valid"])
+        self.assertEqual(status["allowed_current"], 6.0)
+        self.assertEqual(status["requested_current"], 16.0)
+        self.assertEqual(status["car_state"], "2")
+        self.assertIsNone(app.api_amp("invalid"))
+        self.assertIsNone(app.api_amp(True))
+        self.assertIsNone(app.api_amp(33))
+        self.assertFalse(app.api_status({"lrr": 1})["valid"])
+
+    def test_update_api_status_handles_success_and_failure(self):
+        state = c.WallboxState("A")
+        original = app.http_status
+        try:
+            app.http_status = lambda ip: (True, {"acu": 6, "amp": 16})
+            app.update_api_status(state, "127.0.0.1")
+            self.assertTrue(state.api["valid"])
+            self.assertEqual(state.api["allowed_current"], 6.0)
+            app.http_status = lambda ip: (False, {"error": "timeout"})
+            app.update_api_status(state, "127.0.0.1")
+            self.assertFalse(state.api["valid"])
+            self.assertEqual(state.api["error"], "timeout")
+        finally:
+            app.http_status = original
+
     def test_active_write_uses_only_volatile_registers(self):
         client = FakeClient()
         state = c.WallboxState("A")

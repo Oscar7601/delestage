@@ -4,7 +4,7 @@ param(
     [string]$NanoHost = "192.168.50.1",
     [string]$BackupRoot = (Join-Path $env:USERPROFILE "Desktop\NanoPi_Backup"),
     [string]$Repository = "Oscar7601/delestage",
-    [string]$SourceRef = "vibe/simulation-pack-fea392",
+    [string]$SourceRef = "vibe/v4-demandes-voiture-fea392",
     [string[]]$RestartServices = @(),
     [switch]$BackupOnly
 )

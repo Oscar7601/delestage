@@ -6,7 +6,7 @@ param(
     [int]$DashboardPort = 8080,
     [string]$BackupRoot = (Join-Path $env:USERPROFILE "Desktop\NanoPi_Backup"),
     [string]$Repository = "Oscar7601/delestage",
-    [string]$SourceRef = "vibe/simulation-pack-fea392",
+    [string]$SourceRef = "vibe/v4-demandes-voiture-fea392",
     [ValidateSet("Start", "Stop")]
     [string]$Action = "Start"
 )

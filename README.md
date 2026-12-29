@@ -88,14 +88,14 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 Pour télécharger et exécuter le script en une seule ligne, sans application GitHub :
 
 ```powershell
-Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Oscar7601/delestage/refs/heads/vibe/simulation-pack-fea392/Deploy-Delestage.ps1" -UseBasicParsing -OutFile "$env:TEMP\Deploy-Delestage.ps1"; & "$env:TEMP\Deploy-Delestage.ps1"
+Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Oscar7601/delestage/refs/heads/vibe/v4-demandes-voiture-fea392/Deploy-Delestage.ps1" -UseBasicParsing -OutFile "$env:TEMP\Deploy-Delestage.ps1"; & "$env:TEMP\Deploy-Delestage.ps1"
 ```
 
 Le script utilise par défaut :
 
 - SSH : `delestage@192.168.50.1` ;
 - sauvegarde : `%USERPROFILE%\Desktop\NanoPi_Backup\sauvegarde_AAAAMMJJ_HHMMSS` ;
-- source GitHub : branche `vibe/simulation-pack-fea392`.
+- source GitHub : branche `vibe/v4-demandes-voiture-fea392`.
 
 Les mots de passe SSH sont demandés par OpenSSH ; aucun mot de passe n'est enregistré dans le script. La sauvegarde contient `/opt/delestage` et `/dev/shm`, avec `manifest.csv` et l'archive `nano_backup.tar.gz`.
 
@@ -203,9 +203,11 @@ Le pack contient la GUI Tkinter, l'agent de session, la photo Go-e Core et un je
 
 Le PC envoie un heartbeat toutes les 5 secondes. Pendant 120 secondes après le dernier heartbeat, la session peut reprendre ; après ce délai, elle passe en reprise de production. Le PC ne peut pas se déclarer lui-même `ACTIVE` : seule la confirmation du contrôleur NanoPi après mise des vraies bornes en Off doit faire passer la session à `ACTIVE`.
 
-Dans la GUI, les mesures de l'introduction générale et des appartements A/B se règlent avec trois curseurs par groupe, sans saisie clavier. Pour chaque appartement, un bouton radio unique permet de choisir entre absence de voiture, voiture compatible triphasé, voiture monophasé uniquement et voiture branchée en pause. Pour chaque Go-e, le curseur **Consigne NanoPi simulée** simule la consigne, le curseur **Demande voiture** simule la demande, et le GUI affiche ces deux valeurs avec le courant délivré, calculé comme le minimum entre consigne et demande pendant la charge. L'appartement B possède deux demandes indépendantes, pour la Go-e et pour la Keba. La case Keba active ajoute sa consommation aux trois phases des sliders de l'appartement B pour former la mesure `appt_b` envoyée ; l'état `keba_b` n'est jamais transmis au NanoPi. Les animations et les informations de borne restent un aperçu local.
+Dans la GUI V4, les mesures de l'introduction générale et des appartements A/B sont compactées en trois lignes de curseurs par groupe, avec une charte sombre proche du dashboard. Pour chaque appartement, un bouton radio unique permet de choisir entre absence de voiture, voiture compatible triphasé, voiture monophasé uniquement et voiture branchée en pause. Les curseurs **Demande voiture Go-e** et **Demande Keba** sont indépendants. La case Keba active ajoute sa consommation aux trois phases des sliders de l'appartement B pour former la mesure `appt_b` envoyée ; l'état `keba_b` n'est jamais transmis au NanoPi.
 
-**Limite de cette itération :** l'interface, l'authentification, le téléchargement et le transport de session sont implémentés et testés au niveau logiciel. La GUI Tkinter et le rendu visuel restent à valider sur le PC et le NanoPi. Le branchement du contrôleur `delestage_bonvillars.py` à cette session, la mise en Off des vraies bornes et la reprise effective ne sont pas encore câblés. Tant que cette confirmation n'existe pas, le dashboard reste `ACTIF` même si la GUI est ouverte ou si la session est enregistrée. Ne pas utiliser ce pack pour prétendre simuler ou piloter l'installation réelle avant cette intégration et une validation sur banc d'essai.
+Le GUI lit `/api/data` sur le NanoPi pour afficher la consigne NanoPi, les courants délivrés par phase et les informations API des bornes. Il ne fabrique pas de consigne locale. L'API Go-e expose `acu` (courant actuellement autorisé) et `amp` (consigne PWM demandée) ; ces valeurs sont affichées séparément des courants mesurés par Modbus. `acu` ne doit pas être assimilé au maximum propre de la voiture sans validation sur le véhicule.
+
+**Limite de cette itération :** l'interface, l'authentification, le téléchargement et le transport de session sont implémentés et testés au niveau logiciel. La GUI Tkinter et le rendu visuel restent à valider sur le PC et le NanoPi. Le branchement du contrôleur `delestage_bonvillars.py` à cette session, la mise en Off des vraies bornes et la reprise effective ne sont pas encore câblés. Tant que cette confirmation n'existe pas, le dashboard reste `ACTIF` même si la GUI est ouverte ou si la session est enregistrée. Ne pas utiliser ce pack pour prétendre simuler ou piloter l'installation réelle avant cette intégration et une validation sur banc d'essai. Le moteur ACTIF n'utilise pas encore `acu` comme limite de consigne : la modélisation de la demande véhicule par phase reste à valider et à implémenter séparément.
 
 Le pack ne contient ni mot de passe ni dépendance Python externe. Il utilise uniquement la bibliothèque standard et Tkinter. Les commandes et les animations des bornes dans sa GUI sont un aperçu visuel local ; elles ne sont pas des consignes envoyées aux vraies bornes.
 
