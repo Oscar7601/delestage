@@ -139,6 +139,62 @@ def load_goe_photo():
             pass
 
 
+def wallbox_display(wall):
+    if not isinstance(wall, dict) or not isinstance(wall.get("setpoint"), dict):
+        return None
+    setpoint = wall["setpoint"]
+    actual = wall.get("actual") if isinstance(wall.get("actual"), dict) else {}
+    current_valid = bool(wall.get("current_valid", False))
+    try:
+        currents = [max(0.0, float(value)) for value in wall.get("currents", [0.0, 0.0, 0.0])]
+        if len(currents) != 3:
+            raise ValueError("trois phases requises")
+    except (TypeError, ValueError):
+        currents = [0.0, 0.0, 0.0]
+        current_valid = False
+    try:
+        car_state = int(wall.get("car_state", 0))
+    except (TypeError, ValueError):
+        car_state = 0
+    car_present = wall.get("car_present") is True or car_state in (2, 3, 4)
+    force = actual.get("337", actual.get(337))
+    try:
+        off = int(force) == 1 if force is not None else bool(setpoint.get("off", True))
+    except (TypeError, ValueError):
+        off = bool(setpoint.get("off", True))
+    phase_value = actual.get("332", actual.get(332))
+    try:
+        if phase_value is not None:
+            phases = 1 if int(phase_value) == 1 else 3
+        else:
+            phases = 1 if int(setpoint.get("phases", 3)) == 1 else 3
+    except (TypeError, ValueError):
+        phases = 3
+    power = wall.get("power_kw")
+    if power is None and current_valid:
+        power = sum(currents) * 0.230
+    try:
+        power = float(power) if power is not None else None
+        if power is not None and not math.isfinite(power):
+            power = None
+    except (TypeError, ValueError):
+        power = None
+    normalized = dict(wall)
+    normalized["actual"] = actual
+    normalized["currents"] = currents
+    normalized["current_valid"] = current_valid
+    return {
+        "wall": normalized,
+        "phases": phases,
+        "off": off,
+        "current_valid": current_valid,
+        "car_present": car_present,
+        "car_state": car_state,
+        "max_current": max(currents) if current_valid else 0.0,
+        "power_kw": power,
+    }
+
+
 class GoECoreWidget(ttk.Frame):
     def __init__(self, parent, nom_borne):
         super().__init__(parent, style="Card.TFrame")
@@ -206,44 +262,39 @@ class GoECoreWidget(ttk.Frame):
                 text = "%.1f" % max(0.0, number) if math.isfinite(number) else "--.-"
         self.canvas.itemconfig(self.power_id, text=text)
 
-    def mettre_a_jour(self, branchee, en_pause, phases, amp_reelle, puissance_kw, en_panne=False, off=False):
-        current_value = 0.0
-        current_valid = True
-        if not branchee:
-            info = "0.00 | 0.0 A/ph | %dP" % phases
+    def mettre_a_jour(self, wall):
+        display = wallbox_display(wall)
+        if display is None:
+            self._appliquer_leds(["#2b303a"] * GOE_LED_COUNT)
+            self._appliquer_info("Consigne NanoPi indisponible", MUTED)
+            self._appliquer_power(None)
+            return
+        self._appliquer_leds(goe_led_colors(display["wall"], time.time() * 1000.0))
+        phases = display["phases"]
+        if display["off"]:
+            info = "0.00 | 0.0 A/ph | %dP (Off)" % phases
+            info_color = "#fbbf24"
+        elif not display["current_valid"]:
+            info = "Mesure NanoPi indisponible"
             info_color = MUTED
-            off = True
-        elif amp_reelle is None:
-            info = "Consigne NanoPi indisponible"
-            info_color = MUTED
-            current_valid = False
+        elif not display["car_present"]:
+            info = "0.00 | 0.0 A/ph | %dP (En attente)" % phases
+            info_color = "#fbbf24"
+        elif display["car_state"] == 4:
+            info = "0.00 | 0.0 A/ph | %dP (Pause)" % phases
+            info_color = "#fbbf24"
+        elif display["max_current"] <= 0.2:
+            info = "0.00 | 0.0 A/ph | %dP (En attente)" % phases
+            info_color = "#fbbf24"
         else:
-            current_value = max(0.0, float(amp_reelle))
-            if en_pause or current_value <= 0.2:
-                state_label = "Pause" if en_pause else "En attente"
-                info = "0.00 | 0.0 A/ph | %dP (%s)" % (phases, state_label)
-                info_color = "#fbbf24"
-            else:
-                suffixe = " [EEPROM]" if en_panne else ""
-                info = "%.2f | %.1f A/ph | %dP%s" % (puissance_kw, current_value, phases, suffixe)
-                info_color = "#fbbf24" if en_panne else ACCENT
-        setpoint = {
-            "phases": phases,
-            "amp": 0 if off else int(current_value),
-            "off": bool(off),
-        }
-        wall = {
-            "setpoint": setpoint,
-            "actual": {337: 1 if off else 2, 332: phases},
-            "health": {"state": "HEALTHY"},
-            "currents": [current_value] * 3 if current_valid else [0.0, 0.0, 0.0],
-            "current_valid": current_valid,
-            "car_present": bool(branchee),
-            "car_state": (4 if en_pause else 2) if branchee else 1,
-        }
-        self._appliquer_leds(goe_led_colors(wall, time.time() * 1000.0))
+            info = "%.2f | %.1f A/ph | %dP" % (
+                display["power_kw"] or 0.0,
+                display["max_current"],
+                phases,
+            )
+            info_color = ACCENT
         self._appliquer_info(info, info_color)
-        self._appliquer_power(puissance_kw if current_valid else None)
+        self._appliquer_power(display["power_kw"] if display["current_valid"] else None)
 
 
 class SimulationClient:
@@ -436,6 +487,7 @@ class SimulationApp:
         self.nano_setpoints = {"a": None, "b": None}
         self.nano_currents = {"a": None, "b": None}
         self.nano_api = {"a": None, "b": None}
+        self.nano_walls = {"a": None, "b": None}
         self.nano_mode = None
         self.data_busy = False
         self.status = tk.StringVar(value="Session non enregistrée")
@@ -643,7 +695,7 @@ class SimulationApp:
             self.goe_widgets[name].pack(side=tk.RIGHT, anchor=tk.E, padx=(6, 0))
         ttk.Label(
             wallboxes,
-            text="Aperçu local : les demandes et les animations ne sont pas des consignes réelles. Les mesures agrégées sont envoyées au NanoPi.",
+            text="Les curseurs envoient des demandes au NanoPi ; les LED, les modes et les puissances affichés proviennent de son dernier état.",
             foreground="#475569",
         ).pack(anchor=tk.W, pady=(4, 0))
         nfc = ttk.LabelFrame(frame, text="Scan NFC simulé", padding=6)
@@ -699,6 +751,7 @@ class SimulationApp:
             self.nano_mode = data.get("mode")
             for name in ("a", "b"):
                 wall = by_name.get(name.upper())
+                self.nano_walls[name] = wall if isinstance(wall, dict) else None
                 self.nano_setpoints[name] = wall.get("setpoint") if wall else None
                 currents = wall.get("currents") if wall else None
                 self.nano_currents[name] = (
@@ -711,6 +764,7 @@ class SimulationApp:
             self.nano_setpoints = {"a": None, "b": None}
             self.nano_currents = {"a": None, "b": None}
             self.nano_api = {"a": None, "b": None}
+            self.nano_walls = {"a": None, "b": None}
         self.update_preview()
         self.root.after(1000, self.refresh_nano_data)
 
@@ -782,30 +836,21 @@ class SimulationApp:
             % (" / ".join("%.1f" % value for value in appt_b), keba_delivered)
         )
         for name in ("a", "b"):
-            choice = self.fields["car_" + name].get()
-            setpoint = self.nano_setpoint(name)
             requested = self.requested_current(name)
-            phases = self.phase_count(name)
-            connected = choice in ("triphase", "monophase", "pause")
-            paused = choice == "pause"
-            current = delivered_current(setpoint, requested, connected, paused)
-            current_value = 0.0 if current is None else current
-            power = current_value * (3 if phases == 3 else 1) * 0.230
-            raw_setpoint = self.nano_setpoints.get(name)
-            setpoint_off = not isinstance(raw_setpoint, dict) or bool(raw_setpoint.get("off"))
-            self.goe_widgets[name].mettre_a_jour(
-                connected,
-                paused,
-                phases,
-                current,
-                power,
-                off=setpoint_off,
-            )
-            if isinstance(raw_setpoint, dict) and raw_setpoint.get("off"):
+            wall = self.nano_walls.get(name)
+            self.goe_widgets[name].mettre_a_jour(wall)
+            raw_setpoint = wall.get("setpoint") if isinstance(wall, dict) else None
+            if not isinstance(raw_setpoint, dict):
+                setpoint_text = "indisponible"
+            elif raw_setpoint.get("off"):
                 setpoint_text = "Off"
             else:
-                setpoint_text = format_amp(setpoint)
-            actual = self.nano_currents.get(name)
+                phases = raw_setpoint.get("phases", 3)
+                setpoint_text = "%sP / %s" % (
+                    phases,
+                    format_amp(raw_setpoint.get("amp"), " A/ph"),
+                )
+            actual = wall.get("currents") if isinstance(wall, dict) and wall.get("current_valid") else None
             if actual is None:
                 actual_text = "indisponible"
             else:
@@ -813,7 +858,7 @@ class SimulationApp:
                     actual_text = "L1/L2/L3 = %s A" % " / ".join("%.1f" % float(value) for value in actual)
                 except (TypeError, ValueError):
                     actual_text = "indisponible"
-            api = self.nano_api.get(name)
+            api = wall.get("api") if isinstance(wall, dict) else self.nano_api.get(name)
             if not api or not api.get("valid"):
                 api_text = "simulation · API réelle ignorée" if self.nano_mode == "SIMULATION" else "indisponible"
             else:

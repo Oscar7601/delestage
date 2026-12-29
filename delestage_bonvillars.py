@@ -501,6 +501,11 @@ def process_nfc(state, ip, tag_store, now, wall_now=None, http_poll=True):
         state.last_rfid = rfid
         state.last_lrr = lrr if http_ok else previous_lrr
         state.nfc_initialized = True
+        if rfid and set(rfid) != {"0"}:
+            serial = str(rfid).lower()
+            state.last_scan_serial = serial
+            state.last_scan_at = when
+            state.last_scan_known = tag_store.find(serial) is not None
         return
     lrr_event = (
         previous_lrr is not None and lrr is not None and previous_lrr != lrr

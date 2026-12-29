@@ -292,6 +292,57 @@ class SimulationPackTests(unittest.TestCase):
         self.assertEqual(charging_colors[15], "#33b5ff")
         self.assertEqual(charging_colors[23], "#33b5ff")
 
+    def test_gui_wallbox_visual_uses_nano_phase_current_and_power(self):
+        path = os.path.join(os.path.dirname(__file__), "simulation_client.py")
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), filename=path)
+        functions = [
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name in {"wallbox_display", "goe_blend", "goe_led_colors"}
+        ]
+        widget = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "GoECoreWidget")
+        method = next(node for node in widget.body if isinstance(node, ast.FunctionDef) and node.name == "mettre_a_jour")
+        namespace = {
+            "math": math,
+            "GOE_LED_COUNT": 24,
+            "MUTED": "#94a3b8",
+            "ACCENT": "#38bdf8",
+            "time": type("FakeTime", (), {"time": staticmethod(lambda: 1.0)}),
+        }
+        exec(compile(ast.Module(body=functions + [method], type_ignores=[]), path, "exec"), namespace)
+
+        class FakeWidget:
+            def _appliquer_leds(self, colors):
+                self.colors = colors
+
+            def _appliquer_info(self, text, color):
+                self.info = (text, color)
+
+            def _appliquer_power(self, value):
+                self.power = value
+
+        wall = {
+            "setpoint": {"phases": 3, "amp": 16, "off": False},
+            "actual": {337: 2, 332: 1},
+            "health": {"state": "HEALTHY"},
+            "currents": [0.0, 6.0, 0.0],
+            "current_valid": True,
+            "power_kw": 1.38,
+            "car_present": True,
+            "car_state": 2,
+        }
+        fake = FakeWidget()
+        namespace["mettre_a_jour"](fake, wall)
+        self.assertEqual(fake.info[0], "1.38 | 6.0 A/ph | 1P")
+        self.assertEqual(fake.power, 1.38)
+        self.assertEqual(sum(color != "#2b303a" for color in fake.colors), 3)
+        wall["actual"][332] = 2
+        wall["currents"] = [6.0, 6.0, 6.0]
+        wall["power_kw"] = 4.14
+        namespace["mettre_a_jour"](fake, wall)
+        self.assertEqual(fake.info[0], "4.14 | 6.0 A/ph | 3P")
+        self.assertEqual(sum(color != "#2b303a" for color in fake.colors), 9)
+
     def test_gui_close_sends_stop_asynchronously_even_when_busy(self):
         path = os.path.join(os.path.dirname(__file__), "simulation_client.py")
         with open(path, encoding="utf-8") as handle:

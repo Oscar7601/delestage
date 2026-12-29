@@ -122,6 +122,10 @@ class DashboardTests(unittest.TestCase):
         self.assertIn('class="grid secondary-grid"', text)
         self.assertIn('class="grid tags-grid"', text)
         self.assertIn('id="tag_save" onclick="ajouterTag()" disabled', text)
+        self.assertIn('id="tag_label" name="nfc_label" type="text"', text)
+        self.assertIn('id="tag_label" name="nfc_label" type="text" placeholder="Voiture / utilisateur" autocomplete="off" data-1p-ignore="true" data-lpignore="true"', text)
+        self.assertIn('id="tag_serial" name="nfc_serial" type="text"', text)
+        self.assertNotIn("document.activeElement===input", text)
         self.assertIn("Serial NFC</th><th>Libellé</th><th>Nombre de lectures</th><th>Dernière lecture</th>", text)
         self.assertIn("function validTagSerial", text)
         self.assertIn("updateTagSaveState()", text)
@@ -190,7 +194,7 @@ class DashboardTests(unittest.TestCase):
         })
         self.assertEqual(ram["total"], 1024000)
         self.assertEqual(sum(category["value"] for category in ram["categories"]), ram["total"])
-        self.assertEqual([category["id"] for category in ram["categories"]], ["used", "cache", "free", "other"])
+        self.assertEqual([category["id"] for category in ram["categories"]], ["used", "cache", "other", "free"])
         storage = dashboard_web.storage_resource(SimpleNamespace(
             f_frsize=4096,
             f_bsize=4096,
@@ -200,7 +204,7 @@ class DashboardTests(unittest.TestCase):
         ))
         self.assertEqual(storage["total"], 4096000)
         self.assertEqual(sum(category["value"] for category in storage["categories"]), storage["total"])
-        self.assertEqual([category["id"] for category in storage["categories"]], ["used", "reserved", "free", "other"])
+        self.assertEqual([category["id"] for category in storage["categories"]], ["used", "reserved", "other", "free"])
         self.assertEqual(storage["categories"][1]["value"], 409600)
 
     def test_sys_api_exposes_cpu_ram_and_emmc(self):

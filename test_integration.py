@@ -80,6 +80,17 @@ class IntegrationTests(unittest.TestCase):
         self.assertTrue(app.read_wallbox(client, state, 10.0))
         self.assertEqual(state.currents, [1.2, 3.4, 5.6])
 
+    def test_controller_is_read_only(self):
+        client = FakeClient()
+        client.input_values[app.REG_CTRL_SENSORS] = [0] * 12
+        health = c.Health()
+        currents_a, currents_b, ok = app.read_controller(client, health, 10.0)
+        self.assertTrue(ok)
+        self.assertEqual(currents_a, [0.0, 0.0, 0.0])
+        self.assertEqual(currents_b, [0.0, 0.0, 0.0])
+        self.assertEqual(client.reads, [("input", app.REG_CTRL_SENSORS, 12)])
+        self.assertEqual(client.writes, [])
+
     def test_wallbox_idle_read_is_light_and_never_reads_eeprom_or_rfid_in_control_cycle(self):
         client = FakeClient()
         state = c.WallboxState("A")
@@ -498,6 +509,20 @@ class IntegrationTests(unittest.TestCase):
             state.car_state = 2
             app.process_simulation_nfc(state, {}, store, 120.0)
             self.assertEqual(state.mode, c.AUTOCONSOMMATION)
+
+    def test_first_nfc_scan_is_prefilled_without_activating_autoconsumption(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TagStore(os.path.join(directory, "tags.json"))
+            serial = "aaaaaaaaaaaaaaaaaaaa"
+            state = c.WallboxState("A", car_state=2)
+            state.actual = {"rfid": serial}
+            with mock.patch.object(app, "http_lrr", return_value=(False, None)):
+                app.process_nfc(state, "127.0.0.1", store, 11.0, wall_now=100.0)
+            self.assertEqual(state.last_scan_serial, serial)
+            self.assertEqual(state.last_scan_at, 100.0)
+            self.assertFalse(state.last_scan_known)
+            self.assertEqual(state.mode, c.NORMAL)
+            self.assertIsNone(state.last_tag)
 
     def test_unknown_nfc_scan_is_available_for_dashboard_prefill(self):
         with tempfile.TemporaryDirectory() as directory:
