@@ -203,6 +203,11 @@ class SimulationPackTests(unittest.TestCase):
         self.assertIn('tk.StringVar(value="absent")', source)
         self.assertIn("decimal_x = (GOE_RING_CENTER_X + GOE_RING_RADIUS / 2.0)", source)
         self.assertIn('fill="#ffffff"', source)
+        self.assertNotIn('text="kW"', source)
+        self.assertNotIn("kW |", source)
+        self.assertIn('text="Quitter"', source)
+        self.assertIn("daemon=False", source)
+        self.assertIn("def _stop_on_close", source)
         self.assertIn('root.attributes("-fullscreen", True)', source)
         self.assertIn("root.after(1000, self.heartbeat_loop)", source)
 
@@ -238,6 +243,69 @@ class SimulationPackTests(unittest.TestCase):
         self.assertEqual(charging_colors[7], "#33b5ff")
         self.assertEqual(charging_colors[15], "#33b5ff")
         self.assertEqual(charging_colors[23], "#33b5ff")
+
+    def test_gui_close_sends_stop_asynchronously_even_when_busy(self):
+        path = os.path.join(os.path.dirname(__file__), "simulation_client.py")
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), filename=path)
+        client_class = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "SimulationClient")
+        methods = [
+            node for node in client_class.body
+            if isinstance(node, ast.FunctionDef) and node.name in {"close", "_stop_on_close"}
+        ]
+
+        class FakeThread:
+            instances = []
+
+            def __init__(self, target, daemon):
+                self.target = target
+                self.daemon = daemon
+                self.instances.append(self)
+
+            def start(self):
+                return None
+
+        class FakeThreading:
+            Thread = FakeThread
+
+        namespace = {"threading": FakeThreading}
+        exec(compile(ast.Module(body=methods, type_ignores=[]), path, "exec"), namespace)
+
+        class Root:
+            destroyed = False
+
+            def destroy(self):
+                self.destroyed = True
+
+        class App:
+            def __init__(self):
+                self.root = Root()
+
+        class FakeClient:
+            def __init__(self):
+                self.closing = False
+                self.heartbeat_active = True
+                self.registered = True
+                self.busy = True
+                self.app = App()
+                self.requests = []
+                self._stop_on_close = lambda: namespace["_stop_on_close"](self)
+                self.close = lambda: namespace["close"](self)
+
+            def request(self, action, timeout):
+                self.requests.append((action, timeout))
+                return {"state": "STOP_REQUESTED"}
+
+        fake = FakeClient()
+        fake.close()
+        self.assertTrue(fake.app.root.destroyed)
+        self.assertEqual(fake.requests, [])
+        thread = FakeThread.instances[-1]
+        self.assertFalse(thread.daemon)
+        thread.target()
+        self.assertEqual(fake.requests, [("stop", 1.0)])
+        fake.close()
+        self.assertEqual(len(FakeThread.instances), 1)
 
     def test_gui_power_text_uses_one_decimal_and_unavailable_placeholder(self):
         path = os.path.join(os.path.dirname(__file__), "simulation_client.py")

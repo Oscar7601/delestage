@@ -171,14 +171,9 @@ class GoECoreWidget(ttk.Frame):
             decimal_x + power_font_size * 0.28, power_y,
             text="0", anchor="w", fill="#ffffff", font=power_font,
         )
-        self.power_unit_id = self.canvas.create_text(
-            decimal_x + power_font_size * 1.05, power_y,
-            text="kW", anchor="w", fill="#ffffff",
-            font=("Consolas", max(8, power_font_size // 2), "bold"),
-        )
         self.lbl_info = tk.Label(
             self,
-            text="0.00 kW | 0.0 A/ph | 3P",
+            text="0.00 | 0.0 A/ph | 3P",
             font=("Consolas", 10, "bold"),
             bg=CARD,
             fg=TEXT,
@@ -215,7 +210,7 @@ class GoECoreWidget(ttk.Frame):
         current_value = 0.0
         current_valid = True
         if not branchee:
-            info = "0.00 kW | 0.0 A/ph | %dP" % phases
+            info = "0.00 | 0.0 A/ph | %dP" % phases
             info_color = MUTED
             off = True
         elif amp_reelle is None:
@@ -226,11 +221,11 @@ class GoECoreWidget(ttk.Frame):
             current_value = max(0.0, float(amp_reelle))
             if en_pause or current_value <= 0.2:
                 state_label = "Pause" if en_pause else "En attente"
-                info = "0.00 kW | 0.0 A/ph | %dP (%s)" % (phases, state_label)
+                info = "0.00 | 0.0 A/ph | %dP (%s)" % (phases, state_label)
                 info_color = "#fbbf24"
             else:
                 suffixe = " [EEPROM]" if en_panne else ""
-                info = "%.2f kW | %.1f A/ph | %dP%s" % (puissance_kw, current_value, phases, suffixe)
+                info = "%.2f | %.1f A/ph | %dP%s" % (puissance_kw, current_value, phases, suffixe)
                 info_color = "#fbbf24" if en_panne else ACCENT
         setpoint = {
             "phases": phases,
@@ -292,9 +287,14 @@ class SimulationClient:
         def worker():
             try:
                 result = self.request(action, payload)
+                if self.closing:
+                    if action in ("register", "start", "heartbeat"):
+                        self._stop_on_close()
+                    return
                 self.app.after(0, lambda: self.succeeded(action, result))
             except Exception as exc:
-                self.app.after(0, lambda: self.failed(action, exc))
+                if not self.closing:
+                    self.app.after(0, lambda: self.failed(action, exc))
 
         threading.Thread(target=worker, daemon=True).start()
         return True
@@ -375,14 +375,21 @@ class SimulationClient:
             return
         self.run("heartbeat", payload)
 
+    def _stop_on_close(self):
+        try:
+            self.request("stop", timeout=1.0)
+        except Exception:
+            pass
+
     def close(self):
+        if self.closing:
+            return
         self.closing = True
         self.heartbeat_active = False
-        if self.registered and not self.busy:
-            try:
-                self.request("stop", timeout=1.0)
-            except Exception:
-                pass
+        was_registered = self.registered
+        self.registered = False
+        if was_registered or self.busy:
+            threading.Thread(target=self._stop_on_close, daemon=False).start()
         self.app.root.destroy()
 
 
@@ -630,10 +637,11 @@ class SimulationApp:
         ttk.Button(actions, text="Enregistrer", command=self.client.register).pack(side=tk.LEFT, padx=3)
         ttk.Button(actions, text="Démarrer", command=self.client.start).pack(side=tk.LEFT, padx=3)
         ttk.Button(actions, text="Arrêter", command=self.client.stop).pack(side=tk.LEFT, padx=3)
+        ttk.Button(actions, text="Quitter", command=self.close).pack(side=tk.LEFT, padx=3)
         ttk.Button(actions, text="Actualiser", command=self.client.heartbeat).pack(side=tk.LEFT, padx=3)
         ttk.Label(
             frame,
-            text="Le démarrage est demandé à l'ouverture. Le NanoPi reste maître des bornes réelles et confirme SIMULATION après vérification Off. Fermez cette fenêtre pour demander l'arrêt.",
+            text="Le démarrage est demandé à l'ouverture. Le NanoPi reste maître des bornes réelles et confirme SIMULATION après vérification Off. Le bouton Quitter ou la croix rouge envoie immédiatement la demande de retour à ACTIF.",
             wraplength=1040,
         ).pack(anchor=tk.W, pady=4)
 

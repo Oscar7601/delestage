@@ -804,7 +804,7 @@ def main():
     api_lock = threading.Lock()
     next_api_poll = 0.0
 
-    def read_real(read_walls=True):
+    def read_real(read_walls=True, check_coherence=True):
         intro, intro_ok = read_inverter(clients["se"], health_se, time.monotonic())
         appt_a, appt_b, ctrl_ok = read_controller(clients["ctrl"], health_ctrl, time.monotonic())
         for name in ("A", "B"):
@@ -822,7 +822,7 @@ def main():
             intro_valid=intro_ok,
             ctrl_valid=ctrl_ok,
         )
-        if measurements.intro_valid and measurements.ctrl_valid and not coherent_measurements(measurements, states):
+        if check_coherence and measurements.intro_valid and measurements.ctrl_valid and not coherent_measurements(measurements, states):
             measurements.ctrl_valid = False
             ctrl_ok = False
         return measurements, intro_ok, ctrl_ok
@@ -884,7 +884,7 @@ def main():
                         "activation simulation : Off non vérifié" if not all(verified.values()) else "activation simulation : attente des mesures du PC",
                     )
 
-            if not handled and simulation_confirmed and session_state in ("ACTIVE", "STOP_REQUESTED", "GRACE"):
+            if not handled and simulation_confirmed and session_state in ("ACTIVE", "GRACE"):
                 handled = True
                 payload = session.get("payload") or {}
                 measurements = simulation_measurements(payload)
@@ -903,9 +903,7 @@ def main():
                 health_ctrl.read_ok(now)
                 mode_label = "SIMULATION"
 
-            if not handled and not MODE_SIMU and (
-                session_state == "RECOVERY" or (session_state == "STOP_REQUESTED" and not simulation_confirmed)
-            ):
+            if not handled and not MODE_SIMU and session_state in ("RECOVERY", "STOP_REQUESTED"):
                 handled = True
                 if not recovery_active:
                     recovery_active = True
@@ -916,8 +914,8 @@ def main():
                         state.simulated = False
                         state.mode = NORMAL
                         state.resync = True
-                    logging.info("Reprise production : délai de grâce terminé, vérification des équipements")
-                measurements, intro_ok, ctrl_ok = read_real(read_walls=False)
+                    logging.info("Reprise production : vérification des équipements et des mesures")
+                measurements, intro_ok, ctrl_ok = read_real(read_walls=False, check_coherence=False)
                 for name in ("A", "B"):
                     recover_wallbox(clients[name], states[name], now)
                 if measurements.intro_valid and measurements.ctrl_valid and not coherent_measurements(measurements, states):

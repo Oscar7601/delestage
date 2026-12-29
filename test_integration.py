@@ -252,6 +252,7 @@ class IntegrationTests(unittest.TestCase):
             def __init__(self):
                 self.state = "START_REQUESTED"
                 self.acknowledged = 0
+                self.recoveries = 0
                 self.payload = {
                     "intro": [0, 0, 0],
                     "appt_a": [0, 0, 0],
@@ -269,6 +270,7 @@ class IntegrationTests(unittest.TestCase):
                 self.state = "ACTIVE"
 
             def complete_recovery(self, now):
+                self.recoveries += 1
                 self.state = "IDLE"
 
         session = FakeSession()
@@ -279,6 +281,13 @@ class IntegrationTests(unittest.TestCase):
         for client in (wall_a, wall_b):
             client.input_values[100] = [2]
         published = []
+
+        def stop_after_first_cycle(_seconds):
+            if session.state == "ACTIVE":
+                session.state = "STOP_REQUESTED"
+                return
+            raise KeyboardInterrupt
+
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(app, "MODE_SIMU", False), \
                 mock.patch.object(app, "SimulationPackManager", return_value=session), \
@@ -288,10 +297,12 @@ class IntegrationTests(unittest.TestCase):
                 mock.patch.object(app, "STATE_FILE", os.path.join(directory, "state.json")), \
                 mock.patch.object(app, "TAGS_FILE", os.path.join(directory, "tags.json")), \
                 mock.patch.object(app, "atomic_json", side_effect=lambda path, value: published.append(value)), \
-                mock.patch.object(app.time, "sleep", side_effect=KeyboardInterrupt):
+                mock.patch.object(app.time, "sleep", side_effect=stop_after_first_cycle):
             app.main()
         self.assertEqual(session.acknowledged, 1)
-        self.assertEqual(published[-1]["mode"], "SIMULATION")
+        self.assertEqual(session.recoveries, 1)
+        self.assertEqual(published[0]["mode"], "SIMULATION")
+        self.assertEqual(published[-1]["mode"], "ACTIF")
         self.assertEqual(wall_a.registers[app.REG_GOE_FORCE_STATE], app.FORCE_OFF)
         self.assertEqual(wall_b.registers[app.REG_GOE_FORCE_STATE], app.FORCE_OFF)
         for client in (wall_a, wall_b):
