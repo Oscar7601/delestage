@@ -167,6 +167,10 @@ class WallboxState:
         return [float(MAX_CHARGE_A)] * 3
 
     def as_dict(self, now=None):
+        reference = time.monotonic() if now is None else now
+        remaining = 0.0
+        if self.phase_cooldown_until is not None:
+            remaining = max(0.0, float(self.phase_cooldown_until) - float(reference))
         return {
             "name": self.name,
             "health": self.health.as_dict(now),
@@ -190,6 +194,8 @@ class WallboxState:
             "pending_auto_since": self.pending_auto_since,
             "auto_blocked_cycles": self.auto_blocked_cycles,
             "phase_switch_ready": self.phase_switch_ready,
+            "phase_cooldown_remaining": round(remaining, 1),
+            "phase_cooldown_total": PHASE_SWITCH_DELAY_S,
             "control_inhibited": self.control_inhibited,
             "requested_current": self.requested_current,
             "simulated": self.simulated,

@@ -101,7 +101,10 @@ def goe_led_colors(wall, now_ms):
     force = actual.get("337", actual.get(337))
     off = int(force) == 1 if force is not None else bool(setpoint.get("off"))
     charging = not off and connected and bool(wall.get("current_valid")) and max_current > 0.2
-    if off:
+    if not connected:
+        for index in range(6):
+            colors[index] = "#33b5ff"
+    elif off:
         phase = (now_ms % 4000) / 1000.0
         level = phase / 2.0 if phase < 2 else (4.0 - phase) / 2.0
         for index in range(6):
@@ -179,6 +182,13 @@ def wallbox_display(wall):
             power = None
     except (TypeError, ValueError):
         power = None
+    try:
+        cooldown_total = float(wall.get("phase_cooldown_total", 180.0)) or 180.0
+        raw_remaining = wall.get("phase_cooldown_remaining")
+        cooldown_remaining = None if raw_remaining is None else max(0.0, min(cooldown_total, float(raw_remaining)))
+    except (TypeError, ValueError):
+        cooldown_total = 180.0
+        cooldown_remaining = None
     normalized = dict(wall)
     normalized["actual"] = actual
     normalized["currents"] = currents
@@ -192,6 +202,8 @@ def wallbox_display(wall):
         "car_state": car_state,
         "max_current": max(currents) if current_valid else 0.0,
         "power_kw": power,
+        "cooldown_remaining": cooldown_remaining,
+        "cooldown_total": cooldown_total,
     }
 
 
@@ -229,6 +241,21 @@ class GoECoreWidget(ttk.Frame):
             power_right_x, power_y,
             text="0.0", anchor="e", fill="#ffffff", font=power_font,
         )
+        self.lbl_cooldown = tk.Label(
+            self,
+            text="Cooldown triphasé : --",
+            font=("Consolas", 9),
+            bg=CARD,
+            fg=MUTED,
+        )
+        self.lbl_cooldown.pack(pady=(2, 0))
+        self.cooldown_bar = ttk.Progressbar(
+            self,
+            orient="horizontal",
+            mode="determinate",
+            maximum=180,
+        )
+        self.cooldown_bar.pack(fill=tk.X, pady=(0, 2))
         self.lbl_info = tk.Label(
             self,
             text="0.00 | 0.0 A/ph | 3P",
@@ -268,18 +295,32 @@ class GoECoreWidget(ttk.Frame):
             self._appliquer_leds(["#2b303a"] * GOE_LED_COUNT)
             self._appliquer_info("Consigne NanoPi indisponible", MUTED)
             self._appliquer_power(None)
+            self.lbl_cooldown.config(text="Cooldown triphasé : indisponible")
+            self.cooldown_bar.configure(maximum=180)
+            self.cooldown_bar["value"] = 0
             return
         self._appliquer_leds(goe_led_colors(display["wall"], time.time() * 1000.0))
+        remaining = display["cooldown_remaining"]
+        total = display["cooldown_total"]
+        self.cooldown_bar.configure(maximum=total)
+        self.cooldown_bar["value"] = remaining or 0.0
+        if remaining is None:
+            cooldown_text = "Cooldown triphasé : indisponible"
+        elif remaining <= 0:
+            cooldown_text = "Triphasé disponible"
+        else:
+            cooldown_text = "Cooldown triphasé : %.0f s / %.0f s" % (remaining, total)
+        self.lbl_cooldown.config(text=cooldown_text)
         phases = display["phases"]
-        if display["off"]:
+        if not display["car_present"]:
+            info = "0.00 | 0.0 A/ph | %dP (En attente branchement VE)" % phases
+            info_color = "#fbbf24"
+        elif display["off"]:
             info = "0.00 | 0.0 A/ph | %dP (Off)" % phases
             info_color = "#fbbf24"
         elif not display["current_valid"]:
             info = "Mesure NanoPi indisponible"
             info_color = MUTED
-        elif not display["car_present"]:
-            info = "0.00 | 0.0 A/ph | %dP (En attente)" % phases
-            info_color = "#fbbf24"
         elif display["car_state"] == 4:
             info = "0.00 | 0.0 A/ph | %dP (Pause)" % phases
             info_color = "#fbbf24"
@@ -588,7 +629,10 @@ class SimulationApp:
     def build(self):
         frame = ttk.Frame(self.root, padding=8)
         frame.pack(fill=tk.BOTH, expand=True)
-        ttk.Label(frame, text="Simulation de charge et de tags NFC").pack(anchor=tk.W)
+        header = ttk.Frame(frame)
+        header.pack(fill=tk.X)
+        ttk.Label(header, text="Simulation de charge et de tags NFC").pack(side=tk.LEFT)
+        ttk.Button(header, text="+1 minute", command=self.client.advance_time).pack(side=tk.RIGHT, padx=3)
         ttk.Label(frame, textvariable=self.status).pack(anchor=tk.W, pady=(8, 2))
         ttk.Label(frame, textvariable=self.error, foreground="red").pack(anchor=tk.W)
         measurements = ttk.LabelFrame(frame, text="Mesures simulées (A)", padding=6)
@@ -713,7 +757,6 @@ class SimulationApp:
         ttk.Button(actions, text="Arrêter", command=self.client.stop).pack(side=tk.LEFT, padx=3)
         ttk.Button(actions, text="Quitter", command=self.close).pack(side=tk.LEFT, padx=3)
         ttk.Button(actions, text="Actualiser", command=self.client.heartbeat).pack(side=tk.LEFT, padx=3)
-        ttk.Button(actions, text="+1 minute", command=self.client.advance_time).pack(side=tk.LEFT, padx=3)
         ttk.Label(
             frame,
             text="Le démarrage est demandé à l'ouverture. Le NanoPi reste maître des bornes réelles et confirme SIMULATION après vérification Off. Le bouton +1 minute avance uniquement l'horloge de simulation ; Quitter ou la croix rouge demande immédiatement le retour à ACTIF.",

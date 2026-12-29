@@ -131,7 +131,7 @@ HTML = r"""<!DOCTYPE html>
 <title>Délestage Bonvillars</title>
 <style>
 body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}h1{font-size:20px}.mode-badge{font-size:20px;line-height:1.2;padding:2px 10px;vertical-align:middle}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tabs{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}.tab,button,.btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 11px;cursor:pointer;text-decoration:none}.tab.active{border-color:#38bdf8;color:#38bdf8}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start}.card{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:13px}.card h2,.card h3{font-size:14px;color:#94a3b8;margin:0 0 9px}.badge{display:inline-block;border:1px solid #475569;border-radius:12px;padding:3px 8px;font-size:12px}.ok{color:#4ade80;border-color:#166534}.warn{color:#fbbf24;border-color:#92400e}.err{color:#f87171;border-color:#991b1b}.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font:12px monospace;line-height:1.2;height:14.4em;min-height:14.4em;overflow-y:auto;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px;border-bottom:1px solid #334155;vertical-align:top}input,select{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:5px;padding:7px;margin:3px 0;max-width:100%}label{display:block;font-size:12px;color:#94a3b8;margin-top:7px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.note{font-size:12px;color:#94a3b8;line-height:1.5}pre{white-space:pre-wrap}.danger{color:#f87171}details{margin-top:6px}summary{cursor:pointer;color:#94a3b8}.goe-photo-card{text-align:left;display:flex;gap:12px;align-items:flex-start;min-height:430px}.goe-info{flex:1 1 auto;min-width:0}.goe-photo{position:relative;flex:0 0 clamp(170px,16vw,240px);width:100%;max-width:240px;aspect-ratio:800/1280;margin:0 0 0 auto}.goe-photo img{display:block;width:100%;height:100%}.goe-led{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);background:#2b303a;box-shadow:0 0 3px #0008}.goe-power{position:absolute;right:26%;top:67.8537%;transform:translateY(-50%);color:#fff;font-family:monospace;font-size:clamp(12px,1.2vw,20px);font-weight:700;pointer-events:none;text-align:right;white-space:nowrap;text-shadow:0 1px 2px #000}.photo-details{text-align:left;font-size:13px;line-height:1.55;color:#e2e8f0;margin:0}.photo-details span[data-photo-status]{font-size:12px;font-weight:700}.photo-legend{font-size:11px;margin-top:8px}.gauge-card{min-width:0;padding:10px}.gauge-legend{margin-bottom:8px}.gauges{display:grid;gap:4px;width:100%}.gauge-row{display:flex;gap:6px;align-items:flex-start;width:100%}.gauge-label{flex:0 0 30px;font-size:12px;color:#94a3b8;padding-top:3px}.gauge-main{flex:1 1 auto;min-width:0}.gauge-track{position:relative;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px}.gauge-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#38bdf8;border-radius:3px 0 0 3px;transition:width .25s}.gauge-fill.warn{background:#fbbf24}.gauge-fill.err{background:#f87171}.gauge-target,.gauge-limit{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fbbf24}.gauge-limit{background:#f87171}.gauge-ticks{position:relative;height:12px;margin-top:1px;font-size:9px;color:#94a3b8}.gauge-tick{position:absolute;transform:translateX(-50%);white-space:nowrap}.gauge-tick:first-child{transform:none}.gauge-tick:last-child{transform:translateX(-100%)}.gauge-value{flex:0 0 64px;text-align:left;font:12px monospace;color:#e2e8f0;white-space:nowrap;padding-top:2px}.logs-card{margin-top:12px}.overview-grid{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}.overview-grid .gauge-card{display:flex;flex-direction:column}.overview-grid .gauge-card .intro-note,.overview-grid .gauge-card .phase-note{margin-top:auto;padding-top:8px}.secondary-grid{grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:stretch;margin-top:16px}.wallbox-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}.secondary-grid .logs-card{margin-top:0;min-height:430px;display:flex;flex-direction:column;align-self:stretch;overflow:auto}.secondary-grid .logs-card .actions{margin-bottom:8px}.secondary-grid .logs-card .logs{flex:1 1 auto;height:14.4em;min-height:14.4em;resize:vertical;overflow-y:auto;overflow-x:hidden}.tags-grid{grid-template-columns:minmax(280px,1fr) minmax(0,2fr);align-items:start}.tags-grid .card{min-width:0}.tags-grid table{table-layout:fixed}.tags-grid td{overflow-wrap:anywhere}.tag-delete{display:inline;margin-left:5px;padding:2px 5px;font-size:11px}button:disabled{cursor:not-allowed;opacity:.45;background:#0f172a;color:#64748b}.history-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}.history-controls label{margin-top:0}@media(max-width:1200px){.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.secondary-grid{grid-template-columns:1fr}.secondary-grid .logs-card{min-height:300px}.goe-photo-card{min-height:360px}}@media(max-width:800px){.overview-grid,.wallbox-pair,.tags-grid{grid-template-columns:1fr}.goe-photo-card{min-height:0;flex-wrap:wrap}.goe-photo{flex-basis:170px;margin:0 auto}.tags-grid{grid-template-columns:1fr}}
-.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:12px}.resource-title{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#cbd5e1;margin-bottom:5px}.resource-bar{display:flex;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:6px;font-size:11px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:12px}.resource-title{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#cbd5e1;margin-bottom:5px}.resource-bar{display:flex;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:6px;font-size:11px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}.metric-list{display:grid;gap:3px}.metric-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2ch;align-items:baseline}.metric-value{text-align:right;white-space:nowrap}.cooldown-gauge{height:8px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden;margin:5px 0 8px}.cooldown-fill{height:100%;width:0;background:#fbbf24;transition:width .25s}
 </style></head><body>
 <div class="top"><h1>⚡ Délestage dynamique — Bonvillars <span id="mode" class="badge mode-badge err">INDISPONIBLE</span></h1></div>
 <div class="tabs">
@@ -148,9 +148,9 @@ body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;
 </div><div class="grid secondary-grid"><div id="wallbox_photos" class="wallbox-pair"></div>
 <div class="card logs-card"><h3>Journaux et traces</h3><div class="actions"><button onclick="chargerLogs()">Actualiser les journaux</button><button onclick="copierLogs()">Copier les journaux</button><button onclick="chargerTrace()">Aperçu CSV — 60 dernières lignes</button><a class="btn" href="/api/trace.csv" download="trace_bonvillars.csv">Télécharger la trace complète CSV</a></div><div id="logs_output" class="logs">En attente...</div><pre id="trace" class="logs" style="display:none"></pre></div></div>
 </section>
-<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Température du NanoPi (SoC)</h3><div id="r2s_temps" class="note">Lecture...</div><div id="r2s_cpu" class="resource-line note">Charge CPU : lecture...</div><div id="r2s_ram" class="resource-gauge"></div><div id="r2s_emmc" class="resource-gauge"></div></div><div class="grid" id="health_grid"></div></section>
-<section id="tags" class="panel"><div class="grid tags-grid"><div class="card"><h3>Enregistrer un tag</h3><label>Serial NFC (hexadécimal)</label><input id="tag_serial" name="nfc_serial" type="text" placeholder="ex. 000000000000b1269277" autocomplete="off" data-1p-ignore="true" data-lpignore="true" required oninput="updateTagSaveState()"><p id="tag_scan_note" class="note">Un scan récent préremplit le serial ; vous pouvez ensuite choisir son libellé.</p><label>Libellé facultatif</label><input id="tag_label" name="nfc_label" type="text" placeholder="Voiture / utilisateur" autocomplete="off" data-1p-ignore="true" data-lpignore="true"><label>Mot de passe du compte delestage</label><input id="tag_password" type="password" autocomplete="current-password" required oninput="updateTagSaveState()"><div class="actions"><button id="tag_save" onclick="ajouterTag()" disabled>Enregistrer</button></div><p class="note">Le mot de passe est vérifié sur le NanoPi et n'est jamais enregistré. Tout tag enregistré peut activer l'autoconsommation sur la borne sur laquelle il est scanné.</p><h3>Tags enregistrés</h3><div id="tags_manage">Chargement...</div></div>
-<div class="card"><h3>Historique des scans NFC</h3><div class="history-controls"><div><label for="tag_history_filter">Filtrer par tag ou libellé</label><input id="tag_history_filter" placeholder="Tag ou libellé" oninput="renderTagsHistory()"></div><div><label for="tag_history_date">Filtrer par date</label><input id="tag_history_date" type="date" onchange="renderTagsHistory()"></div><div><label for="tag_history_sort">Trier par</label><select id="tag_history_sort" onchange="renderTagsHistory()"><option value="date_desc">Date — récent d'abord</option><option value="date_asc">Date — ancien d'abord</option><option value="serial_asc">Tag — A à Z</option><option value="label_asc">Libellé — A à Z</option></select></div></div><div id="tags_history">Chargement...</div></div></div></section>
+<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Température du NanoPi (SoC)</h3><div id="r2s_temps" class="note metric-list">Lecture...</div><div id="r2s_cpu" class="note metric-list">Charge CPU : lecture...</div><div id="r2s_ram" class="resource-gauge"></div><div id="r2s_emmc" class="resource-gauge"></div></div><div class="grid" id="health_grid"></div></section>
+<section id="tags" class="panel"><div class="grid tags-grid"><div class="card"><h3>Enregistrer un tag</h3><label>Serial NFC (hexadécimal)</label><input id="tag_serial" name="nfc_serial" type="text" placeholder="ex. 000000000000b1269277" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" required oninput="updateTagSaveState()"><p id="tag_scan_note" class="note">Un scan récent préremplit le serial ; vous pouvez ensuite choisir son libellé.</p><label>Libellé facultatif</label><input id="tag_label" name="nfc_label" type="text" placeholder="Voiture / utilisateur" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"><label>Mot de passe du compte delestage</label><input id="tag_password" type="password" autocomplete="current-password" required oninput="updateTagSaveState()"><div class="actions"><button id="tag_save" onclick="ajouterTag()" disabled>Enregistrer</button></div><p class="note">Le mot de passe est vérifié sur le NanoPi et n'est jamais enregistré. Tout tag enregistré peut activer l'autoconsommation sur la borne sur laquelle il est scanné.</p><h3>Tags enregistrés</h3><div id="tags_manage">Chargement...</div></div>
+<div class="card"><h3>Historique des scans NFC</h3><div class="history-controls"><div><label for="tag_history_filter">Filtrer par tag ou libellé</label><input id="tag_history_filter" placeholder="Tag ou libellé" autocomplete="off" data-bwignore="true" data-form-type="other" oninput="renderTagsHistory()"></div><div><label for="tag_history_date">Filtrer par date</label><input id="tag_history_date" type="date" onchange="renderTagsHistory()"></div><div><label for="tag_history_sort">Trier par</label><select id="tag_history_sort" onchange="renderTagsHistory()"><option value="date_desc">Date — récent d'abord</option><option value="date_asc">Date — ancien d'abord</option><option value="serial_asc">Tag — A à Z</option><option value="label_asc">Libellé — A à Z</option></select></div></div><div id="tags_history">Chargement...</div></div></div></section>
 <section id="simulation" class="panel"><div class="grid">
 <div class="card" id="simulation_locked"><h3>Mode simulation technicien</h3><p class="note">Le technicien peut lancer le mode simulation en téléchargeant le pack après avoir saisi le mot de passe du compte <strong>delestage</strong>, puis en exécutant le fichier sur son PC.</p><label>Mot de passe du compte delestage</label><input id="simulation_password" type="password" autocomplete="current-password"><div class="actions"><button onclick="downloadSimulationPackAfterAuth()">Télécharger le pack</button></div><p class="note">Après téléchargement, double-cliquez sur <strong>Delestage-Simulation.bat</strong>. Le lanceur extrait le pack dans %TEMP% puis ouvre la GUI avec pyw ou pythonw, sans terminal. Le GUI demande automatiquement le démarrage à l'ouverture ; le dashboard passe à SIMULATION seulement après confirmation du NanoPi. Python 3 avec Tkinter doit être installé sur le PC.</p><p id="simulation_auth_error" class="note err"></p></div>
 <div class="card" id="simulation_unlocked" style="display:none"><h3>Mode simulation</h3><p class="note">Le fichier unique Delestage-Simulation.bat contient la GUI, la photo Go-e Core et l'agent de session. Le PC contacte le NanoPi ; son IP n'est pas configurée à l'avance.</p><div class="actions"><button onclick="downloadSimulationPack()">Télécharger à nouveau</button><button onclick="refreshSimulationStatus()">Actualiser la session</button></div><pre id="simulation_status" class="note">Session non chargée.</pre></div>
@@ -168,12 +168,14 @@ const GOE_RING_CENTER_X = 399.3186570662448;
 const GOE_RING_CENTER_Y = 868.5275352648889;
 const GOE_RING_RADIUS = 272.443792665552;
 function goeLedStyle(index){const angle=(index*(360/GOE_LED_COUNT)-90)*Math.PI/180;const x=(GOE_RING_CENTER_X+GOE_RING_RADIUS*Math.cos(angle))/GOE_IMAGE_WIDTH*100;const y=(GOE_RING_CENTER_Y+GOE_RING_RADIUS*Math.sin(angle))/GOE_IMAGE_HEIGHT*100;return `left:${x.toFixed(4)}%;top:${y.toFixed(4)}%;`;}
-function goePhotoCard(w){const name=esc(w.name);const leds=Array.from({length:GOE_LED_COUNT},(_,index)=>`<span class="goe-led" style="${goeLedStyle(index)}"></span>`).join('');return `<div class="card goe-photo-card" data-photo-card="${name}"><div class="goe-info"><h3>Borne ${name}</h3><p class="note photo-details"><span class="badge" data-photo-status>Statut : --</span><br><span data-photo-mode>Mode : --</span><br><span data-photo-automate>Mode automate : --</span><br><span data-photo-health>Santé : --</span><br><span data-photo-current>Courants mesurés L1/L2/L3 : --</span><br><span data-photo-setpoint>Consigne automate L1/L2/L3 : --</span><br><span data-photo-request>Demande voiture : --</span><br><span data-photo-power>Puissance : --</span><br><span data-photo-api>API : --</span></p><p class="note photo-legend">Consigne = demande de l’automate · Courants = mesure réelle de la borne</p></div><div class="goe-photo"><img src="/api/goe-core.png" alt="Go-e Core ${name}">${leds}<div class="goe-power" data-photo-power-value>0.0</div></div></div>`;}
+function goePhotoCard(w){const name=esc(w.name);const leds=Array.from({length:GOE_LED_COUNT},(_,index)=>`<span class="goe-led" style="${goeLedStyle(index)}"></span>`).join('');return `<div class="card goe-photo-card" data-photo-card="${name}"><div class="goe-info"><h3>Borne ${name}</h3><p class="note photo-details"><span class="badge" data-photo-status>Statut : --</span><br><span data-photo-mode>Mode : --</span><br><span data-photo-automate>Mode automate : --</span><br><span data-photo-health>Santé : --</span><br><span data-photo-current>Courants mesurés L1/L2/L3 : --</span><br><span data-photo-setpoint>Consigne automate L1/L2/L3 : --</span><br><span data-photo-request>Demande voiture : --</span><br><span data-photo-power>Puissance : --</span><br><span data-photo-api>API : --</span><br><span data-photo-cooldown>Cooldown triphasé : --</span></p><div class="cooldown-gauge" aria-label="Cooldown triphasé"><div class="cooldown-fill" data-photo-cooldown-fill></div></div><p class="note photo-legend">Consigne = demande de l’automate · Courants = mesure réelle de la borne</p></div><div class="goe-photo"><img src="/api/goe-core.png" alt="Go-e Core ${name}">${leds}<div class="goe-power" data-photo-power-value>0.0</div></div></div>`;}
 function wallboxOff(w){if(!w.setpoint)return true;const actual=w.actual?(w.actual['337']!==undefined?w.actual['337']:w.actual[337]):undefined;return actual===undefined?Boolean(w.setpoint.off):Number(actual)===1;}
+function wallboxConnected(w){return w.car_present===true||(Number(w.car_state)>=2&&Number(w.car_state)<=4);}
 function wallboxStatus(w){
  if(!w)return {text:'Indisponible',cls:'err'};
  if(w.health&&w.health.state==='OFFLINE')return {text:'Hors-ligne',cls:'err'};
  if(!w.setpoint)return {text:'Indisponible',cls:'err'};
+ if(!wallboxConnected(w))return {text:'En attente branchement VE',cls:'warn'};
  if(wallboxOff(w))return {text:'Off',cls:'warn'};
  const charging=w.current_valid&&Array.isArray(w.currents)&&w.currents.some(value=>Number(value)>0.2);
  if(charging)return w.mode==='AUTOCONSOMMATION'?{text:'En charge (Autoconsommation)',cls:'ok'}:{text:'En charge (Normal)',cls:'ok'};
@@ -186,10 +188,12 @@ function goeLedColors(w,now){
  if(!setpoint||(w.health&&w.health.state==='OFFLINE'))return colors;
  const currents=Array.isArray(w.currents)?w.currents:[0,0,0];
  const maxCurrent=currents.length?Math.max(...currents):0;
- const connected=w.car_present===true||(w.car_state>=2&&w.car_state<=4);
+ const connected=wallboxConnected(w);
  const off=wallboxOff(w);
  const charging=!off&&connected&&w.current_valid&&maxCurrent>0.2;
- if(off){
+ if(!connected){
+  for(let index=0;index<6;index++)colors[index]='#33b5ff';
+ }else if(off){
   const phase=(now%4000)/1000;
   const level=phase<2?phase/2:(4-phase)/2;
   for(let index=0;index<6;index++)colors[index]=goeBlend(level);
@@ -209,6 +213,18 @@ function goeLedColors(w,now){
  }
  return colors;
 }
+function renderCooldown(card,w){
+ const total=Number(w.phase_cooldown_total)||180;
+ const raw=Number(w.phase_cooldown_remaining);
+ const remaining=Number.isFinite(raw)?Math.max(0,Math.min(total,raw)):null;
+ const label=card.querySelector('[data-photo-cooldown]');
+ const fill=card.querySelector('[data-photo-cooldown-fill]');
+ if(!label||!fill)return;
+ if(remaining===null){label.textContent='Cooldown triphasé : --';fill.style.width='0%';return;}
+ if(remaining<=0){label.textContent='Triphasé disponible';fill.style.width='0%';return;}
+ label.textContent=`Cooldown triphasé : ${remaining.toFixed(0)} s / ${total.toFixed(0)} s`;
+ fill.style.width=`${remaining/total*100}%`;
+}
 function renderWallboxPhotos(d){
  d=d||{};
  const container=document.getElementById('wallbox_photos');
@@ -222,6 +238,7 @@ function renderWallboxPhotos(d){
   const colors=goeLedColors(w,Date.now());
   card.querySelectorAll('.goe-led').forEach((led,index)=>{led.style.background=colors[index];});
   const status=wallboxStatus(w);
+  renderCooldown(card,w);
   const statusElement=card.querySelector('[data-photo-status]');
   statusElement.textContent=`Statut : ${status.text}`;
   statusElement.className=`badge ${status.cls}`;
@@ -324,7 +341,36 @@ async function downloadSimulationPackAfterAuth(){const password=document.getElem
 async function simulationFetch(path){const r=await fetch(path,{headers:{Authorization:'Bearer '+simulationToken},cache:'no-store'});if(r.status===401||r.status===403){lockSimulation();throw new Error('Session dashboard expirée. Reconnectez-vous.');}return r;}
 async function refreshSimulationStatus(){if(!simulationToken)return;try{const r=await simulationFetch('/api/simulation/status');const d=await r.json();if(!r.ok)throw new Error(d.error||'Erreur');document.getElementById('simulation_status').textContent=`État : ${d.state||'IDLE'}\nIP du PC : ${d.peer_ip||'aucune'}\nReconnexion restante : ${d.grace_remaining===null||d.grace_remaining===undefined?'—':Math.ceil(d.grace_remaining)+' s'}`;}catch(e){document.getElementById('simulation_status').textContent=e.message;}}
 async function downloadSimulationPack(){try{const r=await simulationFetch('/api/simulation/pack');if(!r.ok)throw new Error('Téléchargement refusé');const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Delestage-Simulation.bat';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){document.getElementById('simulation_status').textContent=e.message;}}
-async function majSysTemp(){const box=document.getElementById('r2s_temps');if(!box)return;try{const r=await fetch('/api/sys',{cache:'no-store'});if(!r.ok){box.textContent='HTTP '+r.status;return;}const d=await r.json();if(!d.temps||!d.temps.length){box.textContent='Aucune sonde exposée';}else{box.innerHTML=d.temps.map(z=>{const col=z.c>=75?'#f87171':z.c>=60?'#fbbf24':'#4ade80';const lbl=esc(z.name.replace(/-thermal$/i,'').toUpperCase());return `<div style="display:flex;justify-content:space-between"><span>${lbl}</span><span style="color:${col}">${z.c.toFixed(1)} &deg;C</span></div>`;}).join('');}const cpu=document.getElementById('r2s_cpu');if(cpu)cpu.textContent='Charge CPU : '+(d.cpu&&d.cpu.percent!==null&&d.cpu.percent!==undefined?formatPercent(d.cpu.percent):'mesure en cours...');renderResourceGauge('r2s_ram',d.ram,'RAM — occupée');renderResourceGauge('r2s_emmc',d.emmc,'eMMC — utilisé');}catch(e){box.textContent='Erreur lecture : '+e.message;}}
+function metricRow(label,value,color){
+ const style=color?' style="color:'+color+'"':'';
+ return `<div class="metric-row"><span>${esc(label)}</span><span class="metric-value"${style}>${esc(value)}</span></div>`;
+}
+function cpuColor(value){const number=Number(value);if(!Number.isFinite(number))return '';return number>=80?'#f87171':number>=50?'#fbbf24':'#4ade80';}
+async function majSysTemp(){
+ const box=document.getElementById('r2s_temps');
+ if(!box)return;
+ try{
+  const r=await fetch('/api/sys',{cache:'no-store'});
+  if(!r.ok){box.textContent='HTTP '+r.status;return;}
+  const d=await r.json();
+  if(!d.temps||!d.temps.length){box.textContent='Aucune sonde exposée';}
+  else{
+   box.innerHTML=d.temps.map(z=>{
+    const col=z.c>=75?'#f87171':z.c>=60?'#fbbf24':'#4ade80';
+    const lbl=z.name.replace(/-thermal$/i,'').toUpperCase();
+    return metricRow(lbl,`${z.c.toFixed(1)} °C`,col);
+   }).join('');
+  }
+  const cpu=document.getElementById('r2s_cpu');
+  if(cpu){
+   const percent=d.cpu&&d.cpu.percent!==null&&d.cpu.percent!==undefined?Number(d.cpu.percent):null;
+   const valid=percent!==null&&Number.isFinite(percent);
+   cpu.innerHTML=metricRow('Charge CPU',valid?formatPercent(percent):'mesure en cours...',valid?cpuColor(percent):'');
+  }
+  renderResourceGauge('r2s_ram',d.ram,'RAM — occupée');
+  renderResourceGauge('r2s_emmc',d.emmc,'eMMC — utilisé');
+ }catch(e){box.textContent='Erreur lecture : '+e.message;}
+}
 document.getElementById('logs_output').addEventListener('scroll',function(){logsFollow=this.scrollHeight-this.scrollTop-this.clientHeight<24;});
 renderGauges({});renderWallboxPhotos({});renderHealth({});renderTagsManage();renderTagsHistory();updateTagSaveState();setInterval(maj,1000);setInterval(()=>{if(latestData)renderWallboxPhotos(latestData);},100);setInterval(majSysTemp,5000);setInterval(()=>{if(simulationToken&&document.getElementById('simulation').classList.contains('active'))refreshSimulationStatus();},5000);maj();majSysTemp();chargerTags();
 </script></body></html>"""
@@ -508,15 +554,19 @@ class Handler(BaseHTTPRequestHandler):
                 if not pam_auth.authenticate(password):
                     self._json({"error": "Mot de passe du compte delestage invalide"}, 403)
                     return
-                if action == "add":
-                    item = TAG_STORE.add(serial, str(data.get("label", "")))
-                    self._json({"ok": True, "tag": item})
-                    return
-                if action == "delete":
-                    if not TAG_STORE.delete(serial):
-                        self._json({"error": "Tag introuvable"}, 404)
+                try:
+                    if action == "add":
+                        item = TAG_STORE.add(serial, str(data.get("label", "")))
+                        self._json({"ok": True, "tag": item})
                         return
-                    self._json({"ok": True})
+                    if action == "delete":
+                        if not TAG_STORE.delete(serial):
+                            self._json({"error": "Tag introuvable"}, 404)
+                            return
+                        self._json({"ok": True})
+                        return
+                except OSError as exc:
+                    self._json({"error": "Stockage des tags indisponible : %s" % (exc.strerror or type(exc).__name__)}, 500)
                     return
                 self._json({"error": "Action inconnue"}, 400)
                 return

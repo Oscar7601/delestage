@@ -245,7 +245,10 @@ class SimulationPackTests(unittest.TestCase):
         self.assertNotIn('text="kW"', source)
         self.assertNotIn("kW |", source)
         self.assertIn('text="Quitter"', source)
-        self.assertIn('text="+1 minute"', source)
+        self.assertEqual(source.count('text="+1 minute"'), 1)
+        self.assertIn('header = ttk.Frame(frame)', source)
+        self.assertIn('self.cooldown_bar', source)
+        self.assertIn('Cooldown triphasé', source)
         self.assertIn('def advance_time(self):', source)
         self.assertIn('"advance_time", {"seconds": int(SIMULATION_TIME_STEP_S)}', source)
         self.assertIn("daemon=False", source)
@@ -311,7 +314,27 @@ class SimulationPackTests(unittest.TestCase):
         }
         exec(compile(ast.Module(body=functions + [method], type_ignores=[]), path, "exec"), namespace)
 
+        class FakeLabel:
+            def config(self, **kwargs):
+                self.options = kwargs
+
+        class FakeBar:
+            def __init__(self):
+                self.value = 0.0
+                self.maximum = 180.0
+
+            def configure(self, **kwargs):
+                for key, value in kwargs.items():
+                    setattr(self, key, value)
+
+            def __setitem__(self, key, value):
+                setattr(self, key, value)
+
         class FakeWidget:
+            def __init__(self):
+                self.lbl_cooldown = FakeLabel()
+                self.cooldown_bar = FakeBar()
+
             def _appliquer_leds(self, colors):
                 self.colors = colors
 
@@ -328,6 +351,8 @@ class SimulationPackTests(unittest.TestCase):
             "currents": [0.0, 6.0, 0.0],
             "current_valid": True,
             "power_kw": 1.38,
+            "phase_cooldown_remaining": 90.0,
+            "phase_cooldown_total": 180.0,
             "car_present": True,
             "car_state": 2,
         }
@@ -336,12 +361,25 @@ class SimulationPackTests(unittest.TestCase):
         self.assertEqual(fake.info[0], "1.38 | 6.0 A/ph | 1P")
         self.assertEqual(fake.power, 1.38)
         self.assertEqual(sum(color != "#2b303a" for color in fake.colors), 3)
+        self.assertEqual(fake.cooldown_bar.value, 90.0)
+        self.assertEqual(fake.lbl_cooldown.options["text"], "Cooldown triphasé : 90 s / 180 s")
         wall["actual"][332] = 2
         wall["currents"] = [6.0, 6.0, 6.0]
         wall["power_kw"] = 4.14
+        wall["phase_cooldown_remaining"] = 0.0
         namespace["mettre_a_jour"](fake, wall)
         self.assertEqual(fake.info[0], "4.14 | 6.0 A/ph | 3P")
         self.assertEqual(sum(color != "#2b303a" for color in fake.colors), 9)
+        self.assertEqual(fake.lbl_cooldown.options["text"], "Triphasé disponible")
+        wall["car_present"] = False
+        wall["car_state"] = 1
+        wall["setpoint"]["off"] = True
+        wall["actual"][337] = 1
+        wall["currents"] = [0.0, 0.0, 0.0]
+        wall["power_kw"] = 0.0
+        namespace["mettre_a_jour"](fake, wall)
+        self.assertIn("En attente branchement VE", fake.info[0])
+        self.assertEqual(fake.colors[:6], ["#33b5ff"] * 6)
 
     def test_gui_close_sends_stop_asynchronously_even_when_busy(self):
         path = os.path.join(os.path.dirname(__file__), "simulation_client.py")

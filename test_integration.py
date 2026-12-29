@@ -666,6 +666,13 @@ class IntegrationTests(unittest.TestCase):
             self.assertNotIn(app.REG_GOE_AMP_SET, [address for address, values in client.writes])
             self.assertNotIn(app.REG_GOE_PHASE_MODE, [address for address, values in client.writes])
 
+    def test_wallbox_dashboard_exposes_cooldown_remaining(self):
+        state = c.WallboxState("A", phase_cooldown_until=180.0, phase_switch_ready=False)
+        payload = state.as_dict(now=120.0)
+        self.assertEqual(payload["phase_cooldown_remaining"], 60.0)
+        self.assertEqual(payload["phase_cooldown_total"], c.PHASE_SWITCH_DELAY_S)
+        self.assertEqual(state.as_dict(now=180.0)["phase_cooldown_remaining"], 0.0)
+
     def test_runtime_buffers_are_bounded(self):
         self.assertEqual(app.DASH_LOGS.maxlen, 300)
         self.assertEqual(app.TRACE_ARCHIVES_MAX, 72)

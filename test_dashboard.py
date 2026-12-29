@@ -123,7 +123,12 @@ class DashboardTests(unittest.TestCase):
         self.assertIn('class="grid tags-grid"', text)
         self.assertIn('id="tag_save" onclick="ajouterTag()" disabled', text)
         self.assertIn('id="tag_label" name="nfc_label" type="text"', text)
-        self.assertIn('id="tag_label" name="nfc_label" type="text" placeholder="Voiture / utilisateur" autocomplete="off" data-1p-ignore="true" data-lpignore="true"', text)
+        self.assertIn('id="tag_label" name="nfc_label" type="text" placeholder="Voiture / utilisateur" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"', text)
+        self.assertIn('data-bwignore="true"', text)
+        self.assertIn("cpuColor", text)
+        self.assertIn("metric-row", text)
+        self.assertIn("data-photo-cooldown", text)
+        self.assertIn("En attente branchement VE", text)
         self.assertIn('id="tag_serial" name="nfc_serial" type="text"', text)
         self.assertNotIn("document.activeElement===input", text)
         self.assertIn("Serial NFC</th><th>Libellé</th><th>Nombre de lectures</th><th>Dernière lecture</th>", text)
@@ -172,6 +177,20 @@ class DashboardTests(unittest.TestCase):
         status, _, body = self.request("GET", "/api/simulation/status", token=access)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["state"], "IDLE")
+
+    def test_add_tag_with_label(self):
+        serial = "000000000000696b7108"
+        with mock.patch.object(dashboard_web.pam_auth, "authenticate", return_value=True):
+            status, _, body = self.request("POST", "/api/tags", {
+                "action": "add",
+                "serial": serial,
+                "label": "Tag d'origine borne A",
+                "password": "test-password",
+            })
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["tag"]["label"], "Tag d'origine borne A")
 
     def test_cpu_percent_uses_two_proc_stat_samples(self):
         dashboard_web._CPU_SAMPLE = None
