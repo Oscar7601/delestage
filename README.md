@@ -91,7 +91,7 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 Pour télécharger et exécuter le script en une seule ligne, sans application GitHub :
 
 ```powershell
-$url = "https://raw.githubusercontent.com/Oscar7601/delestage/refs/heads/vibe/v4-demandes-voiture-fea392/Deploy-Delestage.ps1"; $script = "$env:TEMP\Deploy-Delestage.ps1"; Invoke-WebRequest -Uri $url -UseBasicParsing -OutFile $script; Unblock-File -Path $script; powershell -NoProfile -ExecutionPolicy RemoteSigned -File $script -SourceRef "vibe/v4-demandes-voiture-fea392" -RestartServices delestage.service,dashboard.service
+$url = "https://raw.githubusercontent.com/Oscar7601/delestage/refs/heads/vibe/v4-demandes-voiture-fea392/Deploy-Delestage.ps1"; $script = "$env:TEMP\Deploy-Delestage.ps1"; Invoke-WebRequest -Uri $url -UseBasicParsing -OutFile $script; Unblock-File -Path $script; powershell -NoProfile -ExecutionPolicy RemoteSigned -File $script -SourceRef "vibe/v4-demandes-voiture-fea392" -RestartServices "delestage.service" "dashboard.service"
 ```
 
 Le script utilise par défaut :
@@ -111,7 +111,7 @@ Sans option, le script déploie les fichiers après la sauvegarde. Pour effectue
 Aucun service n'est redémarré par défaut, mais le drop-in des tags et le `daemon-reload` sont appliqués. Pour redémarrer uniquement des services dont les noms ont été vérifiés :
 
 ```powershell
-& "$env:USERPROFILE\Downloads\Deploy-Delestage.ps1" -RestartServices nom_du_service.service,autre_service.service
+& "$env:USERPROFILE\Downloads\Deploy-Delestage.ps1" -RestartServices "nom_du_service.service" "autre_service.service"
 ```
 
 Pour connaître les noms des unités présentes :

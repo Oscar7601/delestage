@@ -35,6 +35,8 @@ function Invoke-Checked {
     }
 }
 
+$RestartServices = @($RestartServices | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+
 foreach ($service in $RestartServices) {
     if ($service -notmatch '^[A-Za-z0-9_.@-]+$') {
         throw "Nom de service système invalide : $service"
