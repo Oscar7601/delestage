@@ -111,16 +111,19 @@ class WallboxState:
     initialized: bool = False
     resync: bool = True
     last_written: object = None
+    control_inhibited: bool = False
+    requested_current: object = None
+    simulated: bool = False
 
     @property
     def car_present(self):
         return self.car_state in CAR_PRESENTS
 
     def eligible_at(self, now=None):
-        return self.car_state in CAR_RAMP and self.health.state(now) != OFFLINE
+        return not self.control_inhibited and self.car_state in CAR_RAMP and self.health.state(now) != OFFLINE
 
     def ramp_eligible_at(self, now=None):
-        return self.car_state in CAR_RAMP and self.health.state(now) == HEALTHY
+        return not self.control_inhibited and self.car_state in CAR_RAMP and self.health.state(now) == HEALTHY
 
     @property
     def eligible(self):
@@ -169,6 +172,9 @@ class WallboxState:
             "last_tag_scan": self.last_tag_scan,
             "auto_blocked_cycles": self.auto_blocked_cycles,
             "phase_switch_ready": self.phase_switch_ready,
+            "control_inhibited": self.control_inhibited,
+            "requested_current": self.requested_current,
+            "simulated": self.simulated,
         }
 
 
@@ -328,7 +334,7 @@ def ramp_free_envelope(name, states, base_a, base_b, base_intro, automatic=False
 
 
 def candidate_setpoints(state, automatic, selected, free_normal, free_auto, normal_override=False, now=None):
-    if not state.car_present or state.health.state(now) == OFFLINE:
+    if state.control_inhibited or not state.car_present or state.health.state(now) == OFFLINE:
         return [off_setpoint(state)]
     current = state.setpoint
     if state.car_state == 4:

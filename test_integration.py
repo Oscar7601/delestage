@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import delestage_core as c
 from tag_store import TagStore
@@ -129,6 +130,104 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(client.registers[299], 6)
         self.assertNotIn(299, [address for address, values in client.writes])
 
+    def test_force_off_verifies_real_readback(self):
+        client = FakeClient()
+        client.registers[337] = 2
+        client.input_values[100] = [2]
+        state = c.WallboxState("A", car_state=2)
+        state.health.read_ok(now=10.0)
+        self.assertTrue(app.force_off_and_verify(client, state, 11.0))
+        self.assertEqual(client.registers[337], 1)
+        self.assertTrue(state.setpoint.off)
+        self.assertEqual(state.actual[app.REG_GOE_FORCE_STATE], app.FORCE_OFF)
+
+    def test_off_register_alone_does_not_confirm_while_current_flows(self):
+        client = FakeClient()
+        client.registers[337] = 2
+        client.input_values[100] = [2]
+        client.input_values[114] = [0, 60, 0, 0, 0, 0]
+        state = c.WallboxState("A", car_state=2)
+        self.assertFalse(app.force_off_and_verify(client, state, 11.0))
+        self.assertEqual(client.registers[app.REG_GOE_FORCE_STATE], app.FORCE_OFF)
+
+    def test_simulation_allocation_limits_delivered_current_to_vehicle_request(self):
+        states = {"A": c.WallboxState("A", car_state=2), "B": c.WallboxState("B", car_state=1)}
+        payload = {
+            "intro": [0, 0, 0],
+            "appt_a": [0, 0, 0],
+            "appt_b": [0, 0, 0],
+            "car": {"A": 2, "B": 1},
+            "phases": {"A": 3, "B": 3},
+            "request": {"A": 6, "B": 16},
+        }
+        measurements = app.simulation_measurements(payload)
+        self.assertTrue(measurements.intro_valid)
+        self.assertTrue(measurements.ctrl_valid)
+        app.prepare_simulation_states(states, payload, 10.0)
+        allocation = c.Allocation(
+            setpoints={"A": c.Setpoint(phases=3, amp=16, off=False), "B": c.Setpoint(phases=3, amp=0, off=True)},
+            free_apartment_a=[0, 0, 0],
+            free_apartment_b=[0, 0, 0],
+            free_intro=[0, 0, 0],
+            constrained=False,
+        )
+        app.apply_simulation_allocation(states, allocation, payload, 11.0)
+        self.assertEqual(states["A"].currents, [6.0, 6.0, 6.0])
+        self.assertEqual(states["B"].currents, [0.0, 0.0, 0.0])
+        self.assertEqual(states["A"].setpoint.amp, 16)
+
+    def test_simulation_respects_requested_single_phase_mapping(self):
+        states = {"A": c.WallboxState("A", car_state=2), "B": c.WallboxState("B", car_state=1)}
+        payload = {
+            "intro": [0, 0, 0], "appt_a": [0, 0, 0], "appt_b": [0, 0, 0],
+            "car": {"A": 2, "B": 1}, "phases": {"A": 1, "B": 3},
+            "request": {"A": 6, "B": 0},
+        }
+        measurements = app.simulation_measurements(payload)
+        app.prepare_simulation_states(states, payload, 10.0)
+        allocation = c.Allocation(
+            setpoints={"A": c.Setpoint(phases=3, amp=16, off=False), "B": c.Setpoint(phases=3, amp=0, off=True)},
+            free_apartment_a=[0, 0, 0], free_apartment_b=[0, 0, 0], free_intro=[0, 0, 0], constrained=False,
+        )
+        app.constrain_simulation_phases(states, measurements, allocation, payload, 11.0)
+        app.apply_simulation_allocation(states, allocation, payload, 11.0)
+        self.assertEqual(allocation.setpoints["A"].phases, 1)
+        self.assertEqual(states["A"].currents, [0.0, 6.0, 0.0])
+
+    def test_simulated_nfc_scan_activates_autoconsumption(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TagStore(os.path.join(directory, "tags.json"))
+            serial = "000000000000b1269277"
+            store.add(serial)
+            state = c.WallboxState("A", car_state=2, simulated=True)
+            payload = {"nfc": {"wallbox": "A", "serial": serial}}
+            app.process_simulation_nfc(state, payload, store, 123.0)
+            self.assertEqual(state.mode, c.AUTOCONSOMMATION)
+            self.assertEqual(store.find(serial)["last_used"], 123.0)
+
+    def test_recovery_does_not_block_verified_wallbox_when_other_is_unreachable(self):
+        class FailingClient(FakeClient):
+            def read_holding_registers(self, address, count=1, slave=1):
+                raise IOError("hors ligne")
+
+            def read_input_registers(self, address, count=1, slave=1):
+                raise IOError("hors ligne")
+
+            def write_registers(self, address, values, slave=1):
+                raise IOError("hors ligne")
+
+        good = FakeClient()
+        good.input_values[100] = [2]
+        bad = FailingClient()
+        states = {"A": c.WallboxState("A", car_state=2), "B": c.WallboxState("B", car_state=2)}
+        self.assertTrue(app.recover_wallbox(good, states["A"], 10.0))
+        self.assertFalse(app.recover_wallbox(bad, states["B"], 10.0))
+        self.assertFalse(states["A"].control_inhibited)
+        self.assertTrue(states["B"].control_inhibited)
+        measurements = c.Measurements([0, 0, 0], [0, 0, 0], [0, 0, 0], True, True)
+        allocation = c.allocate(states, measurements, now=11.0)
+        self.assertTrue(allocation.setpoints["B"].off)
+
     def test_dashboard_and_trace_expose_version_and_cycle_metrics(self):
         states = {"A": c.WallboxState("A", car_state=1), "B": c.WallboxState("B", car_state=1)}
         for state in states.values():
@@ -147,6 +246,57 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(row["version"], c.VERSION)
         self.assertEqual(row["cycle_duration_s"], 2.5)
         self.assertEqual(row["cycle_late"], 1)
+
+    def test_main_confirms_simulation_only_after_off_verification(self):
+        class FakeSession:
+            def __init__(self):
+                self.state = "START_REQUESTED"
+                self.acknowledged = 0
+                self.payload = {
+                    "intro": [0, 0, 0],
+                    "appt_a": [0, 0, 0],
+                    "appt_b": [0, 0, 0],
+                    "car": {"A": 2, "B": 1},
+                    "phases": {"A": 3, "B": 3},
+                    "request": {"A": 6, "B": 0},
+                }
+
+            def controller_snapshot(self, now):
+                return {"state": self.state, "session_id": "session", "payload": self.payload}
+
+            def acknowledge_start(self, session_id, now):
+                self.acknowledged += 1
+                self.state = "ACTIVE"
+
+            def complete_recovery(self, now):
+                self.state = "IDLE"
+
+        session = FakeSession()
+        se = FakeClient()
+        ctrl = FakeClient()
+        wall_a = FakeClient()
+        wall_b = FakeClient()
+        for client in (wall_a, wall_b):
+            client.input_values[100] = [2]
+        published = []
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(app, "MODE_SIMU", False), \
+                mock.patch.object(app, "SimulationPackManager", return_value=session), \
+                mock.patch.object(app, "ModbusTcpClient", side_effect=[se, ctrl, wall_a, wall_b]), \
+                mock.patch.object(app, "TRACE_DIR", directory), \
+                mock.patch.object(app, "TRACE_COURANTE", os.path.join(directory, "trace.csv")), \
+                mock.patch.object(app, "STATE_FILE", os.path.join(directory, "state.json")), \
+                mock.patch.object(app, "TAGS_FILE", os.path.join(directory, "tags.json")), \
+                mock.patch.object(app, "atomic_json", side_effect=lambda path, value: published.append(value)), \
+                mock.patch.object(app.time, "sleep", side_effect=KeyboardInterrupt):
+            app.main()
+        self.assertEqual(session.acknowledged, 1)
+        self.assertEqual(published[-1]["mode"], "SIMULATION")
+        self.assertEqual(wall_a.registers[app.REG_GOE_FORCE_STATE], app.FORCE_OFF)
+        self.assertEqual(wall_b.registers[app.REG_GOE_FORCE_STATE], app.FORCE_OFF)
+        for client in (wall_a, wall_b):
+            self.assertNotIn(app.REG_GOE_AMP_SET, [address for address, values in client.writes])
+            self.assertNotIn(app.REG_GOE_PHASE_MODE, [address for address, values in client.writes])
 
     def test_runtime_buffers_are_bounded(self):
         self.assertEqual(app.DASH_LOGS.maxlen, 300)

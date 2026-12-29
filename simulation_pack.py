@@ -199,6 +199,27 @@ class SimulationPackManager:
         with self._session_lock():
             return self._public_session(self._read_session(), now)
 
+    def controller_snapshot(self, now=None):
+        now = self._now(now)
+        with self._session_lock():
+            data = self._read_session()
+            state = data.get("state", "IDLE")
+            if state in ("READY", "START_REQUESTED", "ACTIVE", "STOP_REQUESTED", "GRACE") and self._expired(data, now, self.grace_seconds):
+                data["state"] = "RECOVERY"
+                self._write_session(data)
+                state = "RECOVERY"
+            last = data.get("last_heartbeat")
+            grace = None
+            if last is not None and state in ("READY", "START_REQUESTED", "ACTIVE", "STOP_REQUESTED", "GRACE"):
+                grace = max(0.0, self.grace_seconds - (now - float(last)))
+            return {
+                "state": state,
+                "session_id": data.get("session_id"),
+                "last_heartbeat": last,
+                "grace_remaining": grace,
+                "payload": data.get("payload", {}),
+            }
+
     def status(self, access_token, now=None):
         if not self.authorize(access_token, now):
             raise PermissionError("Session dashboard invalide")
@@ -382,7 +403,7 @@ class SimulationPackManager:
         now = self._now(now)
         with self._session_lock():
             data = self._read_session()
-            if data.get("state") != "START_REQUESTED" or data.get("session_id") != session_id:
+            if data.get("state") not in ("START_REQUESTED", "ACTIVE") or data.get("session_id") != session_id:
                 raise PermissionError("Demande de simulation introuvable")
             if self._expired(data, now, self.grace_seconds):
                 data["state"] = "RECOVERY"

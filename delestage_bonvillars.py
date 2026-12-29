@@ -30,10 +30,14 @@ from delestage_core import (
     Setpoint,
     WallboxState,
     allocate,
+    base_values,
     finite_vector,
+    fixed_phase,
     off_setpoint,
+    within_limits,
 )
 from tag_store import TagStore
+from simulation_pack import SimulationPackManager
 
 MODE_SIMU = "--simu" in sys.argv or os.environ.get("DELESTAGE_SIMU") == "1"
 
@@ -65,10 +69,13 @@ REG_GOE_FORCE_STATE = 337
 REG_SE_METER_I_L1 = 40191
 FORCE_OFF = 1
 FORCE_ON = 2
+OFF_CURRENT_TOLERANCE_A = 0.2
 
 TRACE_DIR = os.environ.get("DELESTAGE_TRACE_DIR", "/dev/shm")
 TRACE_COURANTE = os.path.join(TRACE_DIR, "trace_courante.csv")
 STATE_FILE = os.environ.get("DELESTAGE_STATE", "/dev/shm/etat_temps_reel.json")
+SIMULATION_STATE_FILE = os.environ.get("DELESTAGE_SIMULATION_STATE", "/dev/shm/delestage_simulation_session.json")
+SIMULATION_GRACE_S = 120.0
 TAGS_FILE = os.environ.get("DELESTAGE_TAGS", "/opt/delestage/tags.json")
 TRACE_ARCHIVES_MAX = 72
 TRACE_HEADER = [
@@ -260,6 +267,8 @@ def read_controller(client, health, now):
 
 
 def read_wallbox(client, state, now):
+    state.simulated = False
+    state.requested_current = None
     was_healthy = state.health.state(now) == HEALTHY
     try:
         car_state = lire_input(client, REG_GOE_CAR_STATE, count=1)[0]
@@ -357,6 +366,8 @@ def http_lrr(ip):
 
 
 def update_api_status(state, ip):
+    if state.simulated:
+        return
     http_ok, data = http_status(ip)
     if http_ok:
         state.api = api_status(data)
@@ -418,8 +429,8 @@ def note_phase_change(state, previous, target, now):
         state.mono_since = now
 
 
-def send_setpoint(client, state, target, now, resync=False):
-    if state.health.read_offline(now):
+def send_setpoint(client, state, target, now, resync=False, force=False):
+    if not force and state.health.read_offline(now):
         return False
     key = setpoint_key(target)
     actual = state.actual
@@ -471,6 +482,187 @@ def send_setpoint(client, state, target, now, resync=False):
         client.close()
         logging.warning("Écriture borne %s impossible : %s", state.name, exc)
         return False
+
+
+def force_off_and_verify(client, state, now):
+    target = off_setpoint(state)
+    send_setpoint(client, state, target, now, resync=True, force=True)
+    read_ok = read_wallbox(client, state, now)
+    verified = bool(
+        read_ok
+        and state.current_valid
+        and state.actual.get(REG_GOE_FORCE_STATE) == FORCE_OFF
+        and all(abs(value) <= OFF_CURRENT_TOLERANCE_A for value in state.currents)
+    )
+    if verified:
+        state.setpoint = target
+        state.last_written = setpoint_key(target)
+        state.resync = False
+    else:
+        state.resync = True
+    return verified
+
+
+def recover_wallbox(client, state, now):
+    state.control_inhibited = True
+    state.simulated = False
+    state.current_valid = False
+    state.last_currents_valid = False
+    state.setpoint = off_setpoint(state)
+    state.mode = NORMAL
+    verified = force_off_and_verify(client, state, now)
+    if verified:
+        state.control_inhibited = False
+        state.resync = True
+        logging.info("Borne %s vérifiée Off : reprise individuelle autorisée", state.name)
+    else:
+        state.current_valid = False
+        state.last_currents_valid = False
+        state.setpoint = off_setpoint(state)
+        state.resync = True
+        logging.warning("Borne %s reste inhibée : Off non vérifié", state.name)
+    return verified
+
+
+def simulation_measurements(payload):
+    if not isinstance(payload, dict) or not all(name in payload for name in ("intro", "appt_a", "appt_b")):
+        return Measurements()
+    try:
+        intro = finite_vector(payload["intro"], signed=True)
+        appt_a = finite_vector(payload["appt_a"])
+        appt_b = finite_vector(payload["appt_b"])
+    except (TypeError, ValueError):
+        return Measurements()
+    return Measurements(intro=intro, appt_a=appt_a, appt_b=appt_b, intro_valid=True, ctrl_valid=True)
+
+
+def prepare_simulation_states(states, payload, now):
+    cars = payload.get("car", {}) if isinstance(payload, dict) else {}
+    phases = payload.get("phases", {}) if isinstance(payload, dict) else {}
+    requests = payload.get("request", {}) if isinstance(payload, dict) else {}
+    for name in ("A", "B"):
+        state = states[name]
+        car_state = cars.get(name, 1)
+        if car_state not in (1, 2, 3, 4):
+            car_state = 1
+        phase_count = phases.get(name, state.setpoint.phases if state.setpoint.phases in (1, 3) else 3)
+        if phase_count not in (1, 3):
+            phase_count = 3
+        if car_state != state.car_state or (state.setpoint.off and state.setpoint.phases != phase_count):
+            state.setpoint = Setpoint(phases=phase_count, amp=0, off=True)
+            state.phase_switch_ready = True
+            state.mono_since = None
+        if not state.simulated:
+            state.setpoint = off_setpoint(state)
+            state.currents = [0.0, 0.0, 0.0]
+            state.last_currents_valid = False
+            state.mode = NORMAL
+            state.last_rfid = None
+        state.simulated = True
+        state.car_state = car_state
+        if car_state == 1:
+            state.mode = NORMAL
+        state.requested_current = requests.get(name, 0.0)
+        state.control_inhibited = False
+        state.current_valid = True
+        state.initialized = True
+        state.resync = False
+        state.mode = NORMAL
+        state.health.read_ok(now)
+        state.health.write_ok()
+        state.api = {"valid": False, "error": "Mesures réelles ignorées en simulation"}
+
+
+def process_simulation_nfc(state, payload, tag_store, wall_now):
+    if not isinstance(payload, dict) or "nfc" not in payload:
+        state.last_rfid = None
+        return
+    event = payload["nfc"]
+    if not isinstance(event, dict) or event.get("wallbox") != state.name:
+        return
+    serial = event.get("serial")
+    if not isinstance(serial, str) or serial == state.last_rfid:
+        return
+    state.last_rfid = serial
+    item = tag_store.find(serial)
+    if item is None or not state.car_present:
+        return
+    state.last_tag = serial
+    state.last_tag_scan = wall_now
+    tag_store.touch(serial, wall_now, wallbox=state.name)
+    if state.mode != AUTOCONSOMMATION:
+        state.mode = AUTOCONSOMMATION
+        state.resync = True
+        logging.info("Autoconsommation simulée activée sur borne %s par tag %s", state.name, serial)
+
+
+def simulated_actual(setpoint, car_state):
+    return {
+        REG_GOE_AMP_SET: 0 if setpoint.off else setpoint.amp,
+        REG_GOE_AMP_EEPROM: 0 if setpoint.off else setpoint.amp,
+        REG_GOE_PHASE_MODE: setpoint.phases,
+        REG_GOE_FORCE_STATE: FORCE_OFF if setpoint.off else FORCE_ON,
+        "car_state": car_state,
+    }
+
+
+def constrain_simulation_phases(states, measurements, allocation, payload, now):
+    requested_phases = payload.get("phases", {}) if isinstance(payload, dict) else {}
+    values = base_values(states, measurements)
+    for name in ("A", "B"):
+        desired = requested_phases.get(name)
+        target = allocation.setpoints[name]
+        if target.off or desired not in (1, 3) or target.phases == desired:
+            continue
+        candidate = Setpoint(phases=desired, amp=target.amp, off=False)
+        other_name = "B" if name == "A" else "A"
+        other = allocation.setpoints[other_name]
+        setpoint_a = candidate if name == "A" else other
+        setpoint_b = candidate if name == "B" else other
+        if within_limits(setpoint_a, setpoint_b, values[0], values[1], values[2], None, now):
+            allocation.setpoints[name] = candidate
+        else:
+            allocation.setpoints[name] = off_setpoint(states[name])
+
+
+def apply_simulation_allocation(states, allocation, payload, now):
+    requests = payload.get("request", {}) if isinstance(payload, dict) else {}
+    for name in ("A", "B"):
+        state = states[name]
+        target = allocation.setpoints[name]
+        state.setpoint = target
+        state.actual = simulated_actual(target, state.car_state)
+        requested = requests.get(name, 0.0)
+        try:
+            requested = float(requested)
+        except (TypeError, ValueError):
+            requested = 0.0
+        if not math.isfinite(requested) or requested < 0:
+            requested = 0.0
+        if target.off or state.car_state not in (2, 3):
+            delivered = 0.0
+        else:
+            delivered = max(0.0, min(float(target.amp), requested))
+        currents = [0.0, 0.0, 0.0]
+        if delivered > 0:
+            phases = (1, 2, 3) if target.phases == 3 else (fixed_phase(name),)
+            for phase in phases:
+                currents[phase - 1] = delivered
+        state.currents = currents
+        state.current_valid = True
+        state.health.read_ok(now)
+        state.health.write_ok()
+
+
+def off_allocation(states, reason):
+    return Allocation(
+        setpoints={"A": off_setpoint(states["A"]), "B": off_setpoint(states["B"])},
+        free_apartment_a=[0.0, 0.0, 0.0],
+        free_apartment_b=[0.0, 0.0, 0.0],
+        free_intro=[0.0, 0.0, 0.0],
+        constrained=True,
+        reason=reason,
+    )
 
 
 def coherent_measurements(measurements, states):
@@ -599,82 +791,199 @@ def main():
         state.resync = True
     health_se = Health()
     health_ctrl = Health()
+    session_manager = SimulationPackManager(
+        state_file=SIMULATION_STATE_FILE,
+        pack_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "simulation_client.py"),
+        grace_seconds=SIMULATION_GRACE_S,
+    )
     previous_turn = None
+    simulation_confirmed = False
+    recovery_active = False
     api_busy = {"A": False, "B": False}
     api_lock = threading.Lock()
     next_api_poll = 0.0
+
+    def read_real(read_walls=True):
+        intro, intro_ok = read_inverter(clients["se"], health_se, time.monotonic())
+        appt_a, appt_b, ctrl_ok = read_controller(clients["ctrl"], health_ctrl, time.monotonic())
+        for name in ("A", "B"):
+            if read_walls:
+                read_wallbox(clients[name], states[name], time.monotonic())
+            update_phase_readiness(states[name], time.monotonic())
+            if read_walls and states[name].car_state == 1 and states[name].mode != NORMAL:
+                states[name].mode = NORMAL
+                states[name].resync = True
+                logging.info("Borne %s débranchée : retour au mode Normal", name)
+        measurements = Measurements(
+            intro=intro,
+            appt_a=appt_a,
+            appt_b=appt_b,
+            intro_valid=intro_ok,
+            ctrl_valid=ctrl_ok,
+        )
+        if measurements.intro_valid and measurements.ctrl_valid and not coherent_measurements(measurements, states):
+            measurements.ctrl_valid = False
+            ctrl_ok = False
+        return measurements, intro_ok, ctrl_ok
+
+    def allocate_safe(measurements, now):
+        try:
+            return allocate(states, measurements, previous_turn, now=now)
+        except Exception as exc:
+            logging.exception("Erreur interne d'allocation, passage Off : %s", exc)
+            return off_allocation(states, "erreur interne : consigne Off")
+
     try:
         sd_notify("READY=1")
         while True:
             now = time.monotonic()
-            if not MODE_SIMU and now >= next_api_poll:
-                next_api_poll = now + API_POLL_S
-                for name, ip in (("A", IP_WALLBOX_A), ("B", IP_WALLBOX_B)):
-                    start_api_poll(states, name, ip, api_busy, api_lock)
-            intro, intro_ok = read_inverter(clients["se"], health_se, now)
-            appt_a, appt_b, ctrl_ok = read_controller(clients["ctrl"], health_ctrl, now)
-            critical_ok = intro_ok and ctrl_ok
-            wallboxes_read = critical_ok
-            for name in ("A", "B"):
-                if critical_ok:
-                    read_wallbox(clients[name], states[name], now)
-                update_phase_readiness(states[name], now)
-                if critical_ok and states[name].car_state == 1 and states[name].mode != NORMAL:
+            wall_now = time.time()
+            try:
+                session = session_manager.controller_snapshot(wall_now)
+            except Exception as exc:
+                logging.warning("Session de simulation illisible, reprise sûre : %s", exc)
+                session = {"state": "RECOVERY", "payload": {}}
+            session_state = session.get("state", "IDLE")
+            handled = False
+            measurements = None
+            allocation = None
+            intro_ok = False
+            ctrl_ok = False
+            mode_label = "SIMULATION" if MODE_SIMU else "ACTIF"
+
+            needs_confirmation = not MODE_SIMU and session_state in ("START_REQUESTED", "ACTIVE") and (
+                session_state == "START_REQUESTED" or not simulation_confirmed
+            )
+            if needs_confirmation:
+                handled = True
+                measurements, intro_ok, ctrl_ok = read_real(read_walls=True)
+                verified = {
+                    name: force_off_and_verify(clients[name], states[name], now)
+                    for name in ("A", "B")
+                }
+                payload_ready = simulation_measurements(session.get("payload") or {}).intro_valid
+                if all(verified.values()) and payload_ready:
+                    try:
+                        session_manager.acknowledge_start(session.get("session_id"), wall_now)
+                    except Exception as exc:
+                        logging.warning("Confirmation de simulation refusée : %s", exc)
+                    else:
+                        simulation_confirmed = True
+                        recovery_active = False
+                        logging.info("Simulation confirmée après vérification Off des deux bornes")
+                        session = session_manager.controller_snapshot(wall_now)
+                        session_state = session.get("state", "IDLE")
+                        handled = False
+                if handled:
+                    for name in ("A", "B"):
+                        states[name].setpoint = off_setpoint(states[name])
+                        states[name].resync = True
+                    allocation = off_allocation(
+                        states,
+                        "activation simulation : Off non vérifié" if not all(verified.values()) else "activation simulation : attente des mesures du PC",
+                    )
+
+            if not handled and simulation_confirmed and session_state in ("ACTIVE", "STOP_REQUESTED", "GRACE"):
+                handled = True
+                payload = session.get("payload") or {}
+                measurements = simulation_measurements(payload)
+                prepare_simulation_states(states, payload, now)
+                for name in ("A", "B"):
+                    try:
+                        process_simulation_nfc(states[name], payload, tag_store, wall_now)
+                    except Exception as exc:
+                        logging.warning("Scan NFC simulé ignoré sur borne %s : %s", name, exc)
+                allocation = allocate_safe(measurements, now)
+                constrain_simulation_phases(states, measurements, allocation, payload, now)
+                apply_simulation_allocation(states, allocation, payload, now)
+                intro_ok = measurements.intro_valid
+                ctrl_ok = measurements.ctrl_valid
+                health_se.read_ok(now)
+                health_ctrl.read_ok(now)
+                mode_label = "SIMULATION"
+
+            if not handled and not MODE_SIMU and (
+                session_state == "RECOVERY" or (session_state == "STOP_REQUESTED" and not simulation_confirmed)
+            ):
+                handled = True
+                if not recovery_active:
+                    recovery_active = True
+                    simulation_confirmed = False
+                    previous_turn = None
+                    for state in states.values():
+                        state.control_inhibited = True
+                        state.simulated = False
+                        state.mode = NORMAL
+                        state.resync = True
+                    logging.info("Reprise production : délai de grâce terminé, vérification des équipements")
+                measurements, intro_ok, ctrl_ok = read_real(read_walls=False)
+                for name in ("A", "B"):
+                    recover_wallbox(clients[name], states[name], now)
+                if measurements.intro_valid and measurements.ctrl_valid and not coherent_measurements(measurements, states):
+                    measurements.ctrl_valid = False
+                    ctrl_ok = False
+                intro_ok = measurements.intro_valid
+                ctrl_ok = measurements.ctrl_valid
+                allocation = off_allocation(states, "reprise production : vérification des mesures et des bornes")
+                if intro_ok and ctrl_ok:
+                    try:
+                        session_manager.complete_recovery(wall_now)
+                    except Exception as exc:
+                        logging.warning("Finalisation de la reprise impossible, nouvelle tentative : %s", exc)
+                    else:
+                        recovery_active = False
+                        logging.info("Reprise production terminée ; bornes non vérifiées restent inhibées")
+
+            if not handled:
+                if not MODE_SIMU and now >= next_api_poll:
+                    next_api_poll = now + API_POLL_S
+                    for name, ip in (("A", IP_WALLBOX_A), ("B", IP_WALLBOX_B)):
+                        start_api_poll(states, name, ip, api_busy, api_lock)
+                measurements, intro_ok, ctrl_ok = read_real(read_walls=True)
+                for name in ("A", "B"):
+                    state = states[name]
+                    state.simulated = False
+                    if state.control_inhibited:
+                        recover_wallbox(clients[name], state, now)
+                if measurements.intro_valid and measurements.ctrl_valid and not coherent_measurements(measurements, states):
+                    measurements.ctrl_valid = False
+                    ctrl_ok = False
+                intro_ok = measurements.intro_valid
+                ctrl_ok = measurements.ctrl_valid
+                critical_ok = intro_ok and ctrl_ok
+                if session_state in ("IDLE", "READY"):
+                    simulation_confirmed = False
+                allocation = allocate_safe(measurements, now)
+                for name in allocation.fallback:
+                    if states[name].mode != NORMAL:
+                        logging.info("Borne %s : retour automatique au mode Normal", name)
                     states[name].mode = NORMAL
                     states[name].resync = True
-                    logging.info("Borne %s débranchée : retour au mode Normal", name)
-            measurements = Measurements(
-                intro=intro,
-                appt_a=appt_a,
-                appt_b=appt_b,
-                intro_valid=intro_ok,
-                ctrl_valid=ctrl_ok,
-            )
-            if measurements.intro_valid and measurements.ctrl_valid and not coherent_measurements(measurements, states):
-                measurements.ctrl_valid = False
-                ctrl_ok = False
-            critical_ok = measurements.intro_valid and measurements.ctrl_valid
-            try:
-                allocation = allocate(states, measurements, previous_turn, now=now)
-            except Exception as exc:
-                logging.exception("Erreur interne d'allocation, passage Off : %s", exc)
-                allocation = Allocation(
-                    setpoints={"A": off_setpoint(states["A"]), "B": off_setpoint(states["B"])},
-                    free_apartment_a=[0.0, 0.0, 0.0],
-                    free_apartment_b=[0.0, 0.0, 0.0],
-                    free_intro=[0.0, 0.0, 0.0],
-                    constrained=True,
-                    reason="erreur interne : consigne Off",
-                )
-            for name in allocation.fallback:
-                if states[name].mode != NORMAL:
-                    logging.info("Borne %s : retour automatique au mode Normal", name)
-                states[name].mode = NORMAL
-                states[name].resync = True
-            for name in ("A", "B"):
-                state = states[name]
-                if state.health.read_offline(now):
-                    continue
-                previous = state.setpoint
-                target = allocation.setpoints[name]
-                if send_setpoint(clients[name], state, target, now, state.resync):
-                    note_phase_change(state, previous, target, now)
-                    state.setpoint = target
-                    state.resync = False
-                else:
-                    state.setpoint = previous
-                    state.resync = True
-            if critical_ok:
-                for name, ip in (("A", IP_WALLBOX_A), ("B", IP_WALLBOX_B)):
-                    if not states[name].current_valid:
-                        continue
-                    try:
-                        process_nfc(states[name], ip, tag_store, now, time.time())
-                    except Exception as exc:
-                        logging.warning("Traitement NFC borne %s impossible : %s", name, exc)
-            if not critical_ok and not wallboxes_read:
                 for name in ("A", "B"):
-                    read_wallbox(clients[name], states[name], time.monotonic())
+                    state = states[name]
+                    if state.control_inhibited:
+                        state.setpoint = off_setpoint(state)
+                        continue
+                    if state.health.read_offline(now):
+                        continue
+                    previous = state.setpoint
+                    target = allocation.setpoints[name]
+                    if send_setpoint(clients[name], state, target, now, state.resync):
+                        note_phase_change(state, previous, target, now)
+                        state.setpoint = target
+                        state.resync = False
+                    else:
+                        state.setpoint = previous
+                        state.resync = True
+                if critical_ok and not MODE_SIMU:
+                    for name, ip in (("A", IP_WALLBOX_A), ("B", IP_WALLBOX_B)):
+                        if not states[name].current_valid or states[name].control_inhibited:
+                            continue
+                        try:
+                            process_nfc(states[name], ip, tag_store, now, wall_now)
+                        except Exception as exc:
+                            logging.warning("Traitement NFC borne %s impossible : %s", name, exc)
+
             if allocation.ramp_turn is not None:
                 previous_turn = allocation.ramp_turn
             cycle_duration = time.monotonic() - now

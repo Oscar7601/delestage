@@ -181,6 +181,21 @@ class SimulationPackTests(unittest.TestCase):
         self.assertEqual(namespace["format_amp"](None), "indisponible")
         self.assertEqual(namespace["format_amp"]("invalid"), "indisponible")
 
+    def test_controller_snapshot_exposes_payload_and_expires_after_grace(self):
+        access = self.unlock()
+        token = self.registration_token(self.manager.create_pack(access, now=100))
+        registered = self.manager.agent("register", token, "192.168.50.60", now=100)
+        payload = {"intro": [1, 2, 3], "appt_a": [4, 5, 6], "appt_b": [0, 0, 0], "request": {"A": 6}}
+        self.manager.agent("heartbeat", token, "192.168.50.60", payload, now=101)
+        self.manager.agent("start", token, "192.168.50.60", now=102)
+        snapshot = self.manager.controller_snapshot(now=103)
+        self.assertEqual(snapshot["state"], "START_REQUESTED")
+        self.assertEqual(snapshot["payload"], payload)
+        self.assertNotIn("token_hash", snapshot)
+        self.manager.acknowledge_start(registered["session_id"], now=104)
+        self.assertEqual(self.manager.controller_snapshot(now=105)["state"], "ACTIVE")
+        self.assertEqual(self.manager.controller_snapshot(now=225)["state"], "RECOVERY")
+
     def test_pending_pack_survives_dashboard_restart(self):
         access = self.unlock()
         token = self.registration_token(self.manager.create_pack(access, now=100))
