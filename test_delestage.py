@@ -94,7 +94,9 @@ class RampTests(unittest.TestCase):
 
     def test_increment_uses_quarter_and_minimum(self):
         self.assertEqual(c.ramp_increment(20, 6), 5)
-        self.assertEqual(c.ramp_increment(3.9, 6), 0)
+        self.assertEqual(c.ramp_increment(0.9, 6), 0)
+        self.assertEqual(c.ramp_increment(1, 6), 1)
+        self.assertEqual(c.ramp_increment(3.9, 6), 1)
         self.assertEqual(c.ramp_increment(4, 6), 1)
         self.assertEqual(c.ramp_increment(100, 15), 1)
 
@@ -170,6 +172,18 @@ class SafetyTests(unittest.TestCase):
         allocation = c.allocate(states, data, "A")
         self.assertFalse(allocation.setpoints["B"].off)
         self.assertGreaterEqual(allocation.setpoints["B"].amp, 6)
+
+
+class RequestedCurrentTests(unittest.TestCase):
+    def test_requested_current_is_mapped_to_the_vehicle_phase(self):
+        state = c.WallboxState("A", requested_current=16, requested_phase=1)
+        self.assertEqual(state.as_dict()["requested_currents"], [0.0, 16.0, 0.0])
+        state.name = "B"
+        self.assertEqual(state.as_dict()["requested_currents"], [0.0, 0.0, 16.0])
+        state.requested_phase = 3
+        self.assertEqual(state.as_dict()["requested_currents"], [16.0, 16.0, 16.0])
+        state.requested_current = None
+        self.assertIsNone(state.as_dict()["requested_currents"])
 
 
 class AutoconsumptionTests(unittest.TestCase):

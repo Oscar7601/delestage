@@ -150,10 +150,11 @@ def handle_client(conn, device):
                     elif fc == 16:
                         address, count, byte_count = struct.unpack(">HHB", pdu[1:6])
                         values = struct.unpack(">" + "H" * count, pdu[6:6 + count * 2])
-                        if device in ("wba", "wbb") and address != 300:
+                        if device in ("wba", "wbb"):
                             prefix = "wba" if device == "wba" else "wbb"
                             for index, value in enumerate(values):
-                                state[prefix + "_hr"][address + index] = value
+                                if address + index in (299, 332, 337):
+                                    state[prefix + "_hr"][address + index] = value
                         response_pdu = struct.pack(">BHH", fc, address, count)
                     else:
                         response_pdu = struct.pack(">BB", fc | 0x80, 1)

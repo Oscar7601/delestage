@@ -8,6 +8,7 @@ MAX_CHARGE_A = 16
 MIN_CHARGE_A = 6
 BOUCLE_S = 2.0
 PART_MONTEE = 0.25
+PHASE_SWITCH_DELAY_S = 180.0
 HEALTHY = "HEALTHY"
 DEGRADED = "DEGRADED"
 OFFLINE = "OFFLINE"
@@ -98,28 +99,44 @@ class WallboxState:
     mode: str = NORMAL
     setpoint: Setpoint = field(default_factory=Setpoint)
     actual: dict = field(default_factory=dict)
+    api: dict = field(default_factory=dict)
     last_tag: str = None
     last_tag_scan: float = None
     auto_blocked_cycles: int = 0
     last_rfid: str = None
     last_lrr: object = None
     nfc_initialized: bool = False
+    last_nfc_poll: float = None
+    last_nfc_http_poll: float = None
+    last_car_read: float = None
+    last_full_read: float = None
+    last_scan_serial: str = None
+    last_scan_at: float = None
+    last_scan_known: bool = False
+    pending_auto_tag: str = None
+    pending_auto_since: float = None
     phase_switch_ready: bool = True
     mono_since: float = None
+    phase_cooldown_until: float = None
+    phase_forbidden_signature: object = None
     phase_history: list = field(default_factory=list)
     initialized: bool = False
     resync: bool = True
     last_written: object = None
+    control_inhibited: bool = False
+    requested_current: object = None
+    requested_phase: object = None
+    simulated: bool = False
 
     @property
     def car_present(self):
         return self.car_state in CAR_PRESENTS
 
     def eligible_at(self, now=None):
-        return self.car_state in CAR_RAMP and self.health.state(now) != OFFLINE
+        return not self.control_inhibited and self.car_state in CAR_RAMP and self.health.state(now) != OFFLINE
 
     def ramp_eligible_at(self, now=None):
-        return self.car_state in CAR_RAMP and self.health.state(now) == HEALTHY
+        return not self.control_inhibited and self.car_state in CAR_RAMP and self.health.state(now) == HEALTHY
 
     @property
     def eligible(self):
@@ -149,7 +166,26 @@ class WallboxState:
             return phase_currents(self.setpoint, self.name)
         return [float(MAX_CHARGE_A)] * 3
 
+    def requested_currents(self):
+        if self.requested_current is None:
+            return None
+        try:
+            amp = float(self.requested_current)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(amp) or amp < 0:
+            return None
+        phases = self.requested_phase if self.requested_phase in (1, 3) else self.setpoint.phases
+        if phases not in (1, 3):
+            phases = 3
+        setpoint = Setpoint(phases=phases, amp=amp, off=False)
+        return [round(value, 2) for value in phase_currents(setpoint, self.name)]
+
     def as_dict(self, now=None):
+        reference = time.monotonic() if now is None else now
+        remaining = 0.0
+        if self.phase_cooldown_until is not None:
+            remaining = max(0.0, float(self.phase_cooldown_until) - float(reference))
         return {
             "name": self.name,
             "health": self.health.as_dict(now),
@@ -163,10 +199,23 @@ class WallboxState:
             "mode": self.mode,
             "setpoint": self.setpoint.as_dict(),
             "actual": self.actual,
+            "api": self.api,
             "last_tag": self.last_tag,
             "last_tag_scan": self.last_tag_scan,
+            "last_scan_serial": self.last_scan_serial,
+            "last_scan_at": self.last_scan_at,
+            "last_scan_known": self.last_scan_known,
+            "pending_auto_tag": self.pending_auto_tag,
+            "pending_auto_since": self.pending_auto_since,
             "auto_blocked_cycles": self.auto_blocked_cycles,
             "phase_switch_ready": self.phase_switch_ready,
+            "phase_cooldown_remaining": round(remaining, 1),
+            "phase_cooldown_total": PHASE_SWITCH_DELAY_S,
+            "control_inhibited": self.control_inhibited,
+            "requested_current": self.requested_current,
+            "requested_phase": self.requested_phase,
+            "requested_currents": self.requested_currents(),
+            "simulated": self.simulated,
         }
 
 
@@ -204,6 +253,40 @@ def finite_vector(values, maximum=300.0, signed=False):
 
 def fixed_phase(name):
     return PHASE_A_1P if name == "A" else PHASE_B_1P
+
+
+def clear_phase_cooldown(state):
+    state.phase_switch_ready = True
+    state.mono_since = None
+    state.phase_cooldown_until = None
+
+
+def restart_phase_cooldown(state, now):
+    if now is None:
+        now = time.monotonic()
+    state.phase_switch_ready = False
+    state.mono_since = now
+    state.phase_cooldown_until = now + PHASE_SWITCH_DELAY_S
+
+
+def update_phase_readiness(state, now):
+    if now is None:
+        now = time.monotonic()
+    deadline = state.phase_cooldown_until
+    if deadline is None and state.mono_since is not None:
+        deadline = state.mono_since + PHASE_SWITCH_DELAY_S
+        state.phase_cooldown_until = deadline
+    if deadline is None:
+        return
+    if now >= deadline:
+        clear_phase_cooldown(state)
+    else:
+        state.phase_switch_ready = False
+
+
+def phase_switch_ready_at(state, now):
+    update_phase_readiness(state, now)
+    return state.phase_switch_ready
 
 
 def phase_currents(setpoint, name):
@@ -257,9 +340,9 @@ def next_ramp_turn(states, previous_turn=None, now=None):
 
 
 def ramp_increment(free_envelope, current_amp):
-    increment = int(math.floor(max(0.0, free_envelope) * PART_MONTEE))
-    if increment < 1:
+    if free_envelope < 1.0:
         return 0
+    increment = max(1, int(math.floor(free_envelope * PART_MONTEE)))
     return min(increment, MAX_CHARGE_A - current_amp)
 
 
@@ -299,6 +382,29 @@ def base_values(states, measurements):
     return base_a, base_b, base_intro, free_a, free_b, free_intro
 
 
+def triphase_margin(name, states, measurements):
+    base_a, base_b, base_intro, _, _, _ = base_values(states, measurements)
+    other_name = "B" if name == "A" else "A"
+    candidate = Setpoint(phases=3, amp=MIN_CHARGE_A, off=False)
+    other = states[other_name].setpoint
+    setpoint_a = candidate if name == "A" else other
+    setpoint_b = candidate if name == "B" else other
+    currents_a = phase_currents(setpoint_a, "A")
+    currents_b = phase_currents(setpoint_b, "B")
+    apartment_base = base_a if name == "A" else base_b
+    own_currents = currents_a if name == "A" else currents_b
+    margins = []
+    for index in range(3):
+        margins.append(LIMITE_BRANCHE_A - apartment_base[index] - own_currents[index])
+        margins.append(
+            LIMITE_GLOBALE_A
+            - base_intro[index]
+            - currents_a[index]
+            - currents_b[index]
+        )
+    return min(margins)
+
+
 def off_setpoint(state):
     return Setpoint(phases=state.setpoint.phases, amp=0, off=True)
 
@@ -325,10 +431,11 @@ def ramp_free_envelope(name, states, base_a, base_b, base_intro, automatic=False
     return max(0.0, min(values))
 
 
-def candidate_setpoints(state, automatic, selected, free_normal, free_auto, normal_override=False, now=None):
-    if not state.car_present or state.health.state(now) == OFFLINE:
+def _candidate_setpoints(state, automatic, selected, free_normal, free_auto, normal_override=False, now=None):
+    if state.control_inhibited or not state.car_present or state.health.state(now) == OFFLINE:
         return [off_setpoint(state)]
     current = state.setpoint
+    phase_switch_ready = phase_switch_ready_at(state, now)
     if state.car_state == 4:
         return [current]
     result = []
@@ -341,13 +448,13 @@ def candidate_setpoints(state, automatic, selected, free_normal, free_auto, norm
         if automatic and not normal_override:
             if selected:
                 result.append(Setpoint(phases=1, amp=MIN_CHARGE_A, off=False))
-                if state.phase_switch_ready:
+                if phase_switch_ready:
                     result.append(Setpoint(phases=3, amp=MIN_CHARGE_A, off=False))
             else:
                 result.append(off_setpoint(state))
         elif selected:
             result.append(Setpoint(phases=1, amp=MIN_CHARGE_A, off=False))
-            if state.phase_switch_ready:
+            if phase_switch_ready:
                 result.append(Setpoint(phases=3, amp=MIN_CHARGE_A, off=False))
         return result
     for amp in range(MIN_CHARGE_A, MAX_CHARGE_A + 1):
@@ -359,9 +466,19 @@ def candidate_setpoints(state, automatic, selected, free_normal, free_auto, norm
                 result.append(Setpoint(phases=current.phases, amp=amp, off=False))
     if current.phases == 3:
         result.append(Setpoint(phases=1, amp=MIN_CHARGE_A, off=False))
-    elif selected and healthy and state.phase_switch_ready:
+    elif selected and healthy and phase_switch_ready:
         result.append(Setpoint(phases=3, amp=MIN_CHARGE_A, off=False))
     return result
+
+
+def candidate_setpoints(state, automatic, selected, free_normal, free_auto, normal_override=False, now=None):
+    candidates = _candidate_setpoints(state, automatic, selected, free_normal, free_auto, normal_override, now)
+    if not getattr(state, "simulated", False):
+        return candidates
+    requested = getattr(state, "requested_phase", None)
+    if requested != 1:
+        return candidates
+    return [candidate for candidate in candidates if candidate.off or candidate.phases == 1]
 
 
 def candidate_lists(states, base_a, base_b, base_intro, selected, normal_override=False, now=None):

@@ -3,7 +3,10 @@ import glob
 import gzip
 import json
 import os
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 import pam_auth
 from simulation_pack import SessionBusy, SimulationPackManager, WINDOWS_PACK_FILENAME
@@ -11,6 +14,9 @@ from tag_store import TagStore
 
 TRACE_DIR = os.environ.get("DELESTAGE_TRACE_DIR", "/dev/shm")
 TRACE_COURANTE = os.path.join(TRACE_DIR, "trace_courante.csv")
+HISTORY_ENABLED = os.environ.get("DELESTAGE_HISTORY_ENABLED") == "1"
+HISTORY_DIR = os.environ.get("DELESTAGE_HISTORY_DIR", "/opt/delestage/history")
+HISTORY_MAX_POINTS = 2000
 STATE_FILE = os.environ.get("DELESTAGE_STATE", "/dev/shm/etat_temps_reel.json")
 GOE_IMAGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "goe_core.png")
 TAGS_FILE = os.environ.get("DELESTAGE_TAGS", "/opt/delestage/tags.json")
@@ -24,11 +30,112 @@ SIMULATION_MANAGER = SimulationPackManager(
     nano_port=os.environ.get("DELESTAGE_NANOPI_PORT", str(PORT)),
 )
 
+_CPU_SAMPLE_LOCK = threading.Lock()
+_CPU_SAMPLE = None
+
+
+def _read_cpu_times():
+    with open("/proc/stat", "r", encoding="ascii") as handle:
+        fields = handle.readline().split()
+    if not fields or fields[0] != "cpu" or len(fields) < 5:
+        raise ValueError("stat CPU invalide")
+    values = [int(value) for value in fields[1:]]
+    idle = values[3] + (values[4] if len(values) > 4 else 0)
+    return sum(values), idle
+
+
+def cpu_percent():
+    global _CPU_SAMPLE
+    try:
+        total, idle = _read_cpu_times()
+    except (OSError, ValueError):
+        return None
+    sample = (time.monotonic(), total, idle)
+    with _CPU_SAMPLE_LOCK:
+        previous = _CPU_SAMPLE
+        _CPU_SAMPLE = sample
+        if previous is None:
+            return None
+        elapsed = sample[0] - previous[0]
+        total_delta = sample[1] - previous[1]
+        idle_delta = sample[2] - previous[2]
+        if elapsed <= 0 or total_delta <= 0:
+            return None
+        return round(max(0.0, min(100.0, 100.0 * (total_delta - idle_delta) / total_delta)), 1)
+
+
+def _category(identifier, label, value):
+    return {"id": identifier, "label": label, "value": max(0, int(value))}
+
+
+def memory_resource(values=None):
+    try:
+        if values is None:
+            values = {}
+            with open("/proc/meminfo", "r", encoding="ascii") as handle:
+                for line in handle:
+                    key, raw_value = line.split(":", 1)
+                    values[key] = float(raw_value.strip().split()[0])
+        total = int(float(values.get("MemTotal", 0)) * 1024)
+        if total <= 0:
+            return None
+        free = int(max(0, min(total, float(values.get("MemFree", 0)) * 1024)))
+        cache = int(max(0, min(
+            total - free,
+            (float(values.get("Buffers", 0)) + float(values.get("Cached", 0)) + float(values.get("SReclaimable", 0))) * 1024,
+        )))
+        other = int(max(0, min(
+            total - free - cache,
+            (float(values.get("Slab", 0)) - float(values.get("SReclaimable", 0)) + float(values.get("Shmem", 0))) * 1024,
+        )))
+        used = max(0, total - free - cache - other)
+        return {
+            "total": total,
+            "percent": round(100.0 * (total - free) / total, 1),
+            "categories": [
+                _category("used", "Utilisée", used),
+                _category("cache", "Cache / tampons", cache),
+                _category("other", "Autres", other),
+                _category("free", "Libre", free),
+            ],
+        }
+    except (OSError, TypeError, ValueError, KeyError, IndexError):
+        return None
+
+
+def storage_resource(usage=None):
+    try:
+        if usage is None:
+            usage = os.statvfs("/")
+        fragment = usage.f_frsize or usage.f_bsize
+        total = int(usage.f_blocks * fragment)
+        if total <= 0:
+            return None
+        free = int(max(0, min(total, usage.f_bavail * fragment)))
+        reserved = int(max(0, min(total - free, (usage.f_bfree - usage.f_bavail) * fragment)))
+        used = int(max(0, min(total - free - reserved, (usage.f_blocks - usage.f_bfree) * fragment)))
+        other = max(0, total - used - reserved - free)
+        return {
+            "total": total,
+            "percent": round(100.0 * (total - free) / total, 1),
+            "categories": [
+                _category("used", "Utilisé", used),
+                _category("reserved", "Réservé système", reserved),
+                _category("other", "Autres", other),
+                _category("free", "Libre", free),
+            ],
+        }
+    except (OSError, TypeError, ValueError, AttributeError):
+        return None
+
+
 HTML = r"""<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230f172a'/%3E%3Cpath d='M36 4 12 36h16l-4 24 28-34H36z' fill='%23fbbf24'/%3E%3C/svg%3E">
 <title>Délestage Bonvillars</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}h1{font-size:20px}.mode-badge{font-size:20px;line-height:1.2;padding:2px 10px;vertical-align:middle}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tabs{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}.tab,button,.btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 11px;cursor:pointer;text-decoration:none}.tab.active{border-color:#38bdf8;color:#38bdf8}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start}.card{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:13px}.card h2,.card h3{font-size:14px;color:#94a3b8;margin:0 0 9px}.badge{display:inline-block;border:1px solid #475569;border-radius:12px;padding:3px 8px;font-size:12px}.ok{color:#4ade80;border-color:#166534}.warn{color:#fbbf24;border-color:#92400e}.err{color:#f87171;border-color:#991b1b}.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font:12px monospace;height:300px;overflow:auto;white-space:pre-wrap}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px;border-bottom:1px solid #334155;vertical-align:top}input,select{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:5px;padding:7px;margin:3px 0;max-width:100%}label{display:block;font-size:12px;color:#94a3b8;margin-top:7px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.note{font-size:12px;color:#94a3b8;line-height:1.5}pre{white-space:pre-wrap}.danger{color:#f87171}details{margin-top:6px}summary{cursor:pointer;color:#94a3b8}.goe-photo-card{text-align:left;display:flex;gap:12px;align-items:flex-start;min-height:430px}.goe-info{flex:1 1 auto;min-width:0}.goe-photo{position:relative;flex:0 0 clamp(170px,16vw,240px);width:100%;max-width:240px;aspect-ratio:800/1280;margin:0 0 0 auto}.goe-photo img{display:block;width:100%;height:100%}.goe-led{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);background:#2b303a;box-shadow:0 0 3px #0008}.photo-details{text-align:left;font-size:13px;line-height:1.55;color:#e2e8f0;margin:0}.photo-details span[data-photo-status]{font-size:12px;font-weight:700}.photo-legend{font-size:11px;margin-top:8px}.gauge-card{min-width:0;padding:10px}.gauge-legend{margin-bottom:8px}.gauges{display:grid;gap:4px;width:100%}.gauge-row{display:flex;gap:6px;align-items:flex-start;width:100%}.gauge-label{flex:0 0 30px;font-size:12px;color:#94a3b8;padding-top:3px}.gauge-main{flex:1 1 auto;min-width:0}.gauge-track{position:relative;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px}.gauge-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#38bdf8;border-radius:3px 0 0 3px;transition:width .25s}.gauge-fill.warn{background:#fbbf24}.gauge-fill.err{background:#f87171}.gauge-target,.gauge-limit{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fbbf24}.gauge-limit{background:#f87171}.gauge-ticks{position:relative;height:12px;margin-top:1px;font-size:9px;color:#94a3b8}.gauge-tick{position:absolute;transform:translateX(-50%);white-space:nowrap}.gauge-tick:first-child{transform:none}.gauge-tick:last-child{transform:translateX(-100%)}.gauge-value{flex:0 0 64px;text-align:left;font:12px monospace;color:#e2e8f0;white-space:nowrap;padding-top:2px}.logs-card{margin-top:12px}.overview-grid{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}.overview-grid .gauge-card{display:flex;flex-direction:column}.overview-grid .gauge-card .intro-note,.overview-grid .gauge-card .phase-note{margin-top:auto;padding-top:8px}.secondary-grid{grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:stretch;margin-top:16px}.wallbox-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}.secondary-grid .logs-card{margin-top:0;min-height:430px;display:flex;flex-direction:column;align-self:start;max-height:85vh;overflow:auto}.secondary-grid .logs-card .logs{flex:0 0 auto;height:300px;min-height:180px;resize:vertical;overflow:auto}.tags-grid{grid-template-columns:minmax(280px,1fr) minmax(0,2fr);align-items:start}.tags-grid .card{min-width:0}.tags-grid table{table-layout:fixed}.tags-grid td{overflow-wrap:anywhere}.tag-delete{display:inline;margin-left:5px;padding:2px 5px;font-size:11px}button:disabled{cursor:not-allowed;opacity:.45;background:#0f172a;color:#64748b}.history-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}.history-controls label{margin-top:0}@media(max-width:1200px){.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.secondary-grid{grid-template-columns:1fr}.secondary-grid .logs-card{min-height:300px}.goe-photo-card{min-height:360px}}@media(max-width:800px){.overview-grid,.wallbox-pair,.tags-grid{grid-template-columns:1fr}.goe-photo-card{min-height:0;flex-wrap:wrap}.goe-photo{flex-basis:170px;margin:0 auto}.tags-grid{grid-template-columns:1fr}}
+body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}h1{font-size:20px}.mode-badge{font-size:20px;line-height:1.2;padding:2px 10px;vertical-align:middle}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tabs{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}.tab,button,.btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 11px;cursor:pointer;text-decoration:none}.tab.active{border-color:#38bdf8;color:#38bdf8}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start}.card{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:13px}.card h2,.card h3{font-size:14px;color:#94a3b8;margin:0 0 9px}.badge{display:inline-block;border:1px solid #475569;border-radius:12px;padding:3px 8px;font-size:12px}.ok{color:#4ade80;border-color:#166534}.warn{color:#fbbf24;border-color:#92400e}.err{color:#f87171;border-color:#991b1b}.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font:12px monospace;line-height:1.2;height:14.4em;min-height:14.4em;overflow-y:auto;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px;border-bottom:1px solid #334155;vertical-align:top}input,select{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:5px;padding:7px;margin:3px 0;max-width:100%}label{display:block;font-size:12px;color:#94a3b8;margin-top:7px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.note{font-size:12px;color:#94a3b8;line-height:1.5}#ramp{white-space:pre-line}pre{white-space:pre-wrap}.danger{color:#f87171}details{margin-top:6px}summary{cursor:pointer;color:#94a3b8}.goe-photo-card{text-align:left;display:flex;gap:12px;align-items:flex-start;min-height:430px}.goe-info{flex:1 1 auto;min-width:0}.goe-photo{position:relative;flex:0 0 clamp(170px,16vw,240px);width:100%;max-width:240px;aspect-ratio:800/1280;margin:0 0 0 auto}.goe-photo img{display:block;width:100%;height:100%}.goe-led{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);background:#2b303a;box-shadow:0 0 3px #0008}.goe-power{position:absolute;right:26%;top:67.8537%;transform:translateY(-50%);color:#fff;font-family:monospace;font-size:clamp(12px,1.2vw,20px);font-weight:700;pointer-events:none;text-align:right;white-space:nowrap;text-shadow:0 1px 2px #000}.photo-details{text-align:left;font-size:13px;line-height:1.55;color:#e2e8f0;margin:0}.wallbox-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:6px 0;font:11px monospace}.wallbox-table td{padding:3px 4px;text-align:center;border-bottom:1px solid #334155}.wallbox-table td:first-child{width:38%;text-align:left}.wallbox-table .wallbox-table-empty{background:transparent;border:0}.wallbox-table .wallbox-table-heading{color:#94a3b8;font-weight:700}.photo-details span[data-photo-status]{font-size:12px;font-weight:700}.photo-legend{font-size:11px;margin-top:8px}.gauge-card{min-width:0;padding:10px}.gauge-legend{margin-bottom:8px}.gauges{display:grid;gap:4px;width:100%}.gauge-row{display:flex;gap:6px;align-items:flex-start;width:100%}.gauge-label{flex:0 0 30px;font-size:12px;color:#94a3b8;padding-top:3px}.gauge-main{flex:1 1 auto;min-width:0}.gauge-track{position:relative;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px}.gauge-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#38bdf8;border-radius:3px 0 0 3px;transition:width .25s}.gauge-fill.warn{background:#fbbf24}.gauge-fill.err{background:#f87171}.gauge-target,.gauge-limit{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fbbf24}.gauge-limit{background:#f87171}.gauge-ticks{position:relative;height:12px;margin-top:1px;font-size:9px;color:#94a3b8}.gauge-tick{position:absolute;transform:translateX(-50%);white-space:nowrap}.gauge-tick:first-child{transform:none}.gauge-tick:last-child{transform:translateX(-100%)}.gauge-value{flex:0 0 64px;text-align:left;font:12px monospace;color:#e2e8f0;white-space:nowrap;padding-top:2px}.logs-card{margin-top:12px}.overview-grid{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}.overview-grid .gauge-card{display:flex;flex-direction:column}.overview-grid .gauge-card .intro-note,.overview-grid .gauge-card .phase-note{margin-top:auto;padding-top:8px}.secondary-grid{grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:stretch;margin-top:16px}.wallbox-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}.secondary-grid .logs-card{margin-top:0;min-height:430px;display:flex;flex-direction:column;align-self:stretch;overflow:auto}.secondary-grid .logs-card .actions{margin-bottom:8px}.secondary-grid .logs-card .logs{flex:1 1 auto;height:14.4em;min-height:14.4em;resize:vertical;overflow-y:auto;overflow-x:hidden}.tags-grid{grid-template-columns:minmax(280px,1fr) minmax(0,2fr);align-items:start}.tags-grid .card{min-width:0}.tags-grid table{table-layout:fixed}.tags-grid td{overflow-wrap:anywhere}.tag-delete{display:inline;margin-left:5px;padding:2px 5px;font-size:11px}button:disabled{cursor:not-allowed;opacity:.45;background:#0f172a;color:#64748b}.history-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}.history-controls label{margin-top:0}@media(max-width:1200px){.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.secondary-grid{grid-template-columns:1fr}.secondary-grid .logs-card{min-height:300px}.goe-photo-card{min-height:360px}}@media(max-width:800px){.overview-grid,.wallbox-pair,.tags-grid{grid-template-columns:1fr}.goe-photo-card{min-height:0;flex-wrap:wrap}.goe-photo{flex-basis:170px;margin:0 auto}.tags-grid{grid-template-columns:1fr}}
+.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:12px}.resource-title{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#cbd5e1;margin-bottom:5px}.resource-bar{display:flex;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:6px;font-size:11px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}.metric-list{display:grid;gap:3px}.metric-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2ch;align-items:baseline}.metric-value{text-align:right;white-space:nowrap}.cooldown-gauge{height:8px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden;margin:5px 0 8px}.cooldown-fill{height:100%;width:0;background:#fbbf24;transition:width .25s}
 </style></head><body>
 <div class="top"><h1>⚡ Délestage dynamique — Bonvillars <span id="mode" class="badge mode-badge err">INDISPONIBLE</span></h1></div>
 <div class="tabs">
@@ -36,6 +143,7 @@ body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;
 <button class="tab" onclick="showTab('health',this)">Santé</button>
 <button class="tab" onclick="showTab('tags',this)">Tags NFC</button>
 <button class="tab" onclick="showTab('simulation',this)">Mode simulation</button>
+<!-- HISTORY_TAB -->
 </div>
 <section id="overview" class="panel active"><div class="grid overview-grid">
 <div class="card gauge-card"><h3>Introduction générale</h3><p class="note gauge-legend">Cible logicielle <strong>48 A</strong> · limite physique <strong>50 A</strong><br>Échelle 0–63 A · graduations 10 A</p><div id="intro_gauges" class="gauges"></div><p class="note intro-note">Négatif = injection réseau</p></div>
@@ -43,19 +151,22 @@ body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;
 <div class="card gauge-card"><h3>Appartement B</h3><p class="note gauge-legend">Cible <strong>25 A</strong> · limite <strong>32 A</strong><br>Échelle 0–35 A · graduations 5 A</p><div id="appt_b_gauges" class="gauges"></div><p class="note phase-note">Borne B en monophasé ==&gt; <strong>L3</strong><br>Keba en monophasé ==&gt; <strong>L1</strong></p></div>
 <div class="card" id="control_card"><h3>Contrôle</h3><p id="control_unavailable" class="note">Contrôleur inactif : aucune décision à afficher.</p><div id="control_details" style="display:none"><p id="reason" class="note"></p><p id="ramp" class="note"></p><p id="cycle" class="note"></p></div></div>
 </div><div class="grid secondary-grid"><div id="wallbox_photos" class="wallbox-pair"></div>
-<div class="card logs-card"><h3>Journaux et traces</h3><div class="actions"><button onclick="chargerLogs()">Actualiser les journaux</button><button onclick="copierLogs()">Copier les journaux</button><button onclick="chargerTrace()">Aperçu CSV — 60 dernières lignes</button><a class="btn" href="/api/trace.csv" download="trace_bonvillars.csv">Télécharger la trace complète CSV</a></div><p class="note">L’aperçu CSV affiche l’en-tête et les 60 dernières lignes de la trace courante. Le téléchargement complet inclut la trace courante et ses archives.</p><div id="logs_output" class="logs">En attente...</div><pre id="trace" class="logs" style="display:none"></pre></div></div>
+<div class="card logs-card"><h3>Journaux et traces</h3><div class="actions"><button onclick="chargerLogs()">Actualiser les journaux</button><button onclick="copierLogs()">Copier les journaux</button><button onclick="chargerTrace()">Aperçu CSV — 60 dernières lignes</button><a class="btn" href="/api/trace.csv" download="trace_bonvillars.csv">Télécharger la trace complète CSV</a></div><div id="logs_output" class="logs">En attente...</div><pre id="trace" class="logs" style="display:none"></pre></div></div>
 </section>
-<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Température du NanoPi (SoC)</h3><div id="r2s_temps" class="note">Lecture...</div></div><div class="grid" id="health_grid"></div></section>
-<section id="tags" class="panel"><div class="grid tags-grid"><div class="card"><h3>Enregistrer un tag</h3><label>Serial NFC (hexadécimal)</label><input id="tag_serial" placeholder="ex. 000000000000b1269277" required oninput="updateTagSaveState()"><label>Libellé facultatif</label><input id="tag_label" placeholder="Voiture / utilisateur"><label>Mot de passe du compte delestage</label><input id="tag_password" type="password" autocomplete="current-password" required oninput="updateTagSaveState()"><div class="actions"><button id="tag_save" onclick="ajouterTag()" disabled>Enregistrer</button></div><p class="note">Le mot de passe est vérifié sur le NanoPi et n'est jamais enregistré. Tout tag enregistré peut activer l'autoconsommation sur la borne sur laquelle il est scanné.</p><h3>Tags enregistrés</h3><div id="tags_manage">Chargement...</div></div>
-<div class="card"><h3>Historique des scans NFC</h3><div class="history-controls"><div><label for="tag_history_filter">Filtrer par tag ou libellé</label><input id="tag_history_filter" placeholder="Tag ou libellé" oninput="renderTagsHistory()"></div><div><label for="tag_history_date">Filtrer par date</label><input id="tag_history_date" type="date" onchange="renderTagsHistory()"></div><div><label for="tag_history_sort">Trier par</label><select id="tag_history_sort" onchange="renderTagsHistory()"><option value="date_desc">Date — récent d'abord</option><option value="date_asc">Date — ancien d'abord</option><option value="serial_asc">Tag — A à Z</option><option value="label_asc">Libellé — A à Z</option></select></div></div><div id="tags_history">Chargement...</div></div></div></section>
+<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Température du NanoPi (SoC)</h3><div id="r2s_temps" class="note metric-list">Lecture...</div><div id="r2s_cpu" class="note metric-list">Charge CPU : lecture...</div><div id="r2s_ram" class="resource-gauge"></div><div id="r2s_emmc" class="resource-gauge"></div></div><div class="grid" id="health_grid"></div></section>
+<section id="tags" class="panel"><div class="grid tags-grid"><div class="card"><h3>Enregistrer un tag</h3><label>Serial NFC (hexadécimal)</label><input id="tag_serial" name="nfc_serial" type="text" placeholder="ex. 000000000000b1269277" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" required oninput="updateTagSaveState()"><p id="tag_scan_note" class="note">Un scan récent préremplit le serial ; vous pouvez ensuite choisir son libellé.</p><label>Libellé facultatif</label><input id="tag_label" name="nfc_label" type="text" placeholder="Voiture / utilisateur" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"><label>Mot de passe du compte delestage</label><input id="tag_password" type="password" autocomplete="current-password" required oninput="updateTagSaveState()"><div class="actions"><button id="tag_save" onclick="ajouterTag()" disabled>Enregistrer</button></div><p class="note">Le mot de passe est vérifié sur le NanoPi et n'est jamais enregistré. Tout tag enregistré peut activer l'autoconsommation sur la borne sur laquelle il est scanné.</p><h3>Tags enregistrés</h3><div id="tags_manage">Chargement...</div></div>
+<div class="card"><h3>Historique des scans NFC</h3><div class="history-controls"><div><label for="tag_history_filter">Filtrer par tag ou libellé</label><input id="tag_history_filter" placeholder="Tag ou libellé" autocomplete="off" data-bwignore="true" data-form-type="other" oninput="renderTagsHistory()"></div><div><label for="tag_history_date">Filtrer par date</label><input id="tag_history_date" type="date" onchange="renderTagsHistory()"></div><div><label for="tag_history_sort">Trier par</label><select id="tag_history_sort" onchange="renderTagsHistory()"><option value="date_desc">Date — récent d'abord</option><option value="date_asc">Date — ancien d'abord</option><option value="serial_asc">Tag — A à Z</option><option value="label_asc">Libellé — A à Z</option></select></div></div><div id="tags_history">Chargement...</div></div></div></section>
 <section id="simulation" class="panel"><div class="grid">
-<div class="card" id="simulation_locked"><h3>Mode simulation technicien</h3><p class="note">Le technicien peut lancer le mode simulation en téléchargeant le pack après avoir saisi le mot de passe du compte <strong>delestage</strong>, puis en exécutant le fichier sur son PC.</p><label>Mot de passe du compte delestage</label><input id="simulation_password" type="password" autocomplete="current-password"><div class="actions"><button onclick="downloadSimulationPackAfterAuth()">Télécharger le pack</button></div><p class="note">Après téléchargement, double-cliquez sur <strong>Delestage-Simulation.bat</strong>. Le lanceur extrait le pack dans %TEMP% puis ouvre la GUI avec pyw ou pythonw, sans terminal. Python 3 avec Tkinter doit être installé sur le PC.</p><p id="simulation_auth_error" class="note err"></p></div>
+<div class="card" id="simulation_locked"><h3>Mode simulation technicien</h3><p class="note">Le technicien peut lancer le mode simulation en téléchargeant le pack après avoir saisi le mot de passe du compte <strong>delestage</strong>, puis en exécutant le fichier sur son PC.</p><label>Mot de passe du compte delestage</label><input id="simulation_password" type="password" autocomplete="current-password"><div class="actions"><button onclick="downloadSimulationPackAfterAuth()">Télécharger le pack</button></div><p class="note">Après téléchargement, double-cliquez sur <strong>Delestage-Simulation.bat</strong>. Le lanceur extrait le pack dans %TEMP% puis ouvre la GUI avec pyw ou pythonw, sans terminal. Le GUI demande automatiquement le démarrage à l'ouverture ; le dashboard passe à SIMULATION seulement après confirmation du NanoPi. Python 3 avec Tkinter doit être installé sur le PC.</p><p id="simulation_auth_error" class="note err"></p></div>
 <div class="card" id="simulation_unlocked" style="display:none"><h3>Mode simulation</h3><p class="note">Le fichier unique Delestage-Simulation.bat contient la GUI, la photo Go-e Core et l'agent de session. Le PC contacte le NanoPi ; son IP n'est pas configurée à l'avance.</p><div class="actions"><button onclick="downloadSimulationPack()">Télécharger à nouveau</button><button onclick="refreshSimulationStatus()">Actualiser la session</button></div><pre id="simulation_status" class="note">Session non chargée.</pre></div>
 </div></section>
+<!-- HISTORY_PANEL -->
 <script>
 let simulationToken = null;
 let latestData = null;
+let logsFollow = true;
 let tagsCache = [];
+let nfcScanKeys = {};
 const GOE_LED_COUNT = 24;
 const GOE_IMAGE_WIDTH = 800;
 const GOE_IMAGE_HEIGHT = 1280;
@@ -63,14 +174,16 @@ const GOE_RING_CENTER_X = 399.3186570662448;
 const GOE_RING_CENTER_Y = 868.5275352648889;
 const GOE_RING_RADIUS = 272.443792665552;
 function goeLedStyle(index){const angle=(index*(360/GOE_LED_COUNT)-90)*Math.PI/180;const x=(GOE_RING_CENTER_X+GOE_RING_RADIUS*Math.cos(angle))/GOE_IMAGE_WIDTH*100;const y=(GOE_RING_CENTER_Y+GOE_RING_RADIUS*Math.sin(angle))/GOE_IMAGE_HEIGHT*100;return `left:${x.toFixed(4)}%;top:${y.toFixed(4)}%;`;}
-function goePhotoCard(w){const name=esc(w.name);const leds=Array.from({length:GOE_LED_COUNT},(_,index)=>`<span class="goe-led" style="${goeLedStyle(index)}"></span>`).join('');return `<div class="card goe-photo-card" data-photo-card="${name}"><div class="goe-info"><h3>Borne ${name}</h3><p class="note photo-details"><span class="badge" data-photo-status>Statut : --</span><br><span data-photo-mode>Mode : --</span><br><span data-photo-automate>Mode automate : --</span><br><span data-photo-health>Santé : --</span><br><span data-photo-current>Courants mesurés L1/L2/L3 : --</span><br><span data-photo-setpoint>Consigne automate L1/L2/L3 : --</span><br><span data-photo-power>Puissance : -- kW</span></p><p class="note photo-legend">Consigne = demande de l’automate · Courants = mesure réelle de la borne</p></div><div class="goe-photo"><img src="/api/goe-core.png" alt="Go-e Core ${name}">${leds}</div></div>`;}
+function goePhotoCard(w){const name=esc(w.name);const leds=Array.from({length:GOE_LED_COUNT},(_,index)=>`<span class="goe-led" style="${goeLedStyle(index)}"></span>`).join('');return `<div class="card goe-photo-card" data-photo-card="${name}"><div class="goe-info"><h3>Borne ${name}</h3><div class="note photo-details"><span class="badge" data-photo-status>Statut : --</span><br><span data-photo-mode>Mode : --</span><br><span data-photo-automate>Mode automate : --</span><br><span data-photo-health>Santé : --</span></div><table class="wallbox-table"><tbody><tr><td class="wallbox-table-empty"></td><td colspan="3" class="wallbox-table-heading">Courants</td></tr><tr><td class="wallbox-table-empty"></td><td>L1</td><td>L2</td><td>L3</td></tr><tr><td>Limite automate</td><td data-table-limit="0">--</td><td data-table-limit="1">--</td><td data-table-limit="2">--</td></tr><tr><td>Mesuré</td><td data-table-measured="0">--</td><td data-table-measured="1">--</td><td data-table-measured="2">--</td></tr><tr><td>Demande VE</td><td data-table-requested="0">--</td><td data-table-requested="1">--</td><td data-table-requested="2">--</td></tr></tbody></table><div class="note photo-details"><span data-photo-api>API : --</span><br><span data-photo-cooldown>Cooldown triphasé : --</span></div><div class="cooldown-gauge" aria-label="Cooldown triphasé"><div class="cooldown-fill" data-photo-cooldown-fill></div></div><p class="note photo-legend">Limite automate = consigne · Mesuré = courant réel · Demande VE = demande véhicule</p></div><div class="goe-photo"><img src="/api/goe-core.png" alt="Go-e Core ${name}">${leds}<div class="goe-power" data-photo-power-value>0.0</div></div></div>`;}
 function wallboxOff(w){if(!w.setpoint)return true;const actual=w.actual?(w.actual['337']!==undefined?w.actual['337']:w.actual[337]):undefined;return actual===undefined?Boolean(w.setpoint.off):Number(actual)===1;}
+function wallboxConnected(w){return w.car_present===true||(Number(w.car_state)>=2&&Number(w.car_state)<=4);}
 function wallboxStatus(w){
  if(!w)return {text:'Indisponible',cls:'err'};
  if(w.health&&w.health.state==='OFFLINE')return {text:'Hors-ligne',cls:'err'};
  if(!w.setpoint)return {text:'Indisponible',cls:'err'};
+ if(!wallboxConnected(w))return {text:'En attente branchement VE',cls:'warn'};
  if(wallboxOff(w))return {text:'Off',cls:'warn'};
- const charging=(w.current_valid&&Array.isArray(w.currents)&&w.currents.some(value=>Number(value)>0.2))||w.car_state===2;
+ const charging=w.current_valid&&Array.isArray(w.currents)&&w.currents.some(value=>Number(value)>0.2);
  if(charging)return w.mode==='AUTOCONSOMMATION'?{text:'En charge (Autoconsommation)',cls:'ok'}:{text:'En charge (Normal)',cls:'ok'};
  return {text:'En attente',cls:'warn'};
 }
@@ -81,13 +194,15 @@ function goeLedColors(w,now){
  if(!setpoint||(w.health&&w.health.state==='OFFLINE'))return colors;
  const currents=Array.isArray(w.currents)?w.currents:[0,0,0];
  const maxCurrent=currents.length?Math.max(...currents):0;
- const connected=w.car_present===true||(w.car_state>=2&&w.car_state<=4);
+ const connected=wallboxConnected(w);
  const off=wallboxOff(w);
  const charging=!off&&connected&&w.current_valid&&maxCurrent>0.2;
  if(off){
-  const phase=(now%4000)/1000;
-  const level=phase<2?phase/2:(4-phase)/2;
+  const phase=(now%2400)/1000;
+  const level=phase<1.2?phase/1.2:(2.4-phase)/1.2;
   for(let index=0;index<6;index++)colors[index]=goeBlend(level);
+ }else if(!connected){
+  for(let index=0;index<6;index++)colors[index]='#33b5ff';
  }else if(!charging){
   for(let index=0;index<6;index++)colors[index]='#33b5ff';
  }else{
@@ -104,6 +219,46 @@ function goeLedColors(w,now){
  }
  return colors;
 }
+function renderCooldown(card,w){
+ const total=Number(w.phase_cooldown_total)||180;
+ const raw=Number(w.phase_cooldown_remaining);
+ const remaining=Number.isFinite(raw)?Math.max(0,Math.min(total,raw)):null;
+ const label=card.querySelector('[data-photo-cooldown]');
+ const fill=card.querySelector('[data-photo-cooldown-fill]');
+ if(!label||!fill)return;
+ if(remaining===null){label.textContent='Cooldown triphasé : --';fill.style.width='0%';return;}
+ if(remaining<=0){label.textContent='Triphasé disponible';fill.style.width='0%';return;}
+ label.textContent=`Cooldown triphasé : ${remaining.toFixed(0)} s / ${total.toFixed(0)} s`;
+ fill.style.width=`${remaining/total*100}%`;
+}
+function wallboxPhaseValues(w,requested){
+ const setpoint=w.setpoint;
+ if(!setpoint)return null;
+ if(!requested&&setpoint.off)return [0,0,0];
+ const raw=requested?w.requested_current:setpoint.amp;
+ const amp=Number(raw);
+ if(raw===null||raw===undefined||raw===''||!Number.isFinite(amp)||amp<0)return null;
+ const phases=requested?(Number(w.requested_phase)||Number(setpoint.phases)):Number(setpoint.phases);
+ if(phases===1){const values=[0,0,0];values[String(w.name).toUpperCase()==='A'?1:2]=amp;return values;}
+ return [amp,amp,amp];
+}
+function wallboxRequestedValues(w){
+ if(Array.isArray(w.requested_currents)&&w.requested_currents.length===3){const values=w.requested_currents.map(value=>Number(value));if(values.every(value=>Number.isFinite(value)&&value>=0))return values;}
+ if(w.requested_current===null||w.requested_current===undefined||w.requested_current==='')return null;
+ return wallboxPhaseValues(w,true);
+}
+function wallboxTableText(value){if(value===null||value===undefined||value==='')return '--';const number=Number(value);return Number.isFinite(number)?number.toFixed(1)+' A':'--';}
+function renderWallboxTable(card,w){
+ const limit=wallboxPhaseValues(w,false);
+ const measured=w.current_valid&&Array.isArray(w.currents)?w.currents.map(value=>Number(value)):null;
+ const requested=wallboxRequestedValues(w);
+ for(const [key,values] of [['limit',limit],['measured',measured],['requested',requested]]){
+  for(let index=0;index<3;index++){
+   const cell=card.querySelector(`[data-table-${key}="${index}"]`);
+   if(cell)cell.textContent=wallboxTableText(values?values[index]:null);
+  }
+ }
+}
 function renderWallboxPhotos(d){
  d=d||{};
  const container=document.getElementById('wallbox_photos');
@@ -117,25 +272,36 @@ function renderWallboxPhotos(d){
   const colors=goeLedColors(w,Date.now());
   card.querySelectorAll('.goe-led').forEach((led,index)=>{led.style.background=colors[index];});
   const status=wallboxStatus(w);
+  renderCooldown(card,w);
   const statusElement=card.querySelector('[data-photo-status]');
   statusElement.textContent=`Statut : ${status.text}`;
   statusElement.className=`badge ${status.cls}`;
   let mode='--';
   if(w.setpoint){const actual=w.actual&&(w.actual['332']!==undefined?w.actual['332']:w.actual[332]);const phase=actual!==undefined?Number(actual):Number(w.setpoint.phases);mode=phase===1?'Monophasé':'Triphasé';}
-  const currentText=w.current_valid&&Array.isArray(w.currents)?w.currents.map(value=>Number(value).toFixed(1)).join(' / ')+' A':'--';
   let power=null;
   if(w.power_kw!==null&&w.power_kw!==undefined&&Number.isFinite(Number(w.power_kw)))power=Number(w.power_kw);
   else if(w.current_valid&&Array.isArray(w.currents)){const calculated=w.currents.reduce((total,value)=>total+(Number(value)||0),0)*0.230;power=Number.isFinite(calculated)?calculated:null;}
-  const powerText=power===null?'--':power.toFixed(2);
-  let setpointText='--';
-  if(w.setpoint){const amp=Number(w.setpoint.amp)||0;const off=Boolean(w.setpoint.off);const single=Number(w.setpoint.phases)===1;const values=off?[0,0,0]:single?(w.name==='A'?[0,amp,0]:[0,0,amp]):[amp,amp,amp];setpointText=`${values.join(' / ')} A${off?' · Off':''}`;}
+  const powerText=power===null?'--.-':power.toFixed(1);
+  card.querySelector('[data-photo-power-value]').textContent=powerText;
   card.querySelector('[data-photo-mode]').textContent=`Mode : ${mode}`;
   card.querySelector('[data-photo-automate]').textContent=`Mode automate : ${w.mode||'--'}`;
-  card.querySelector('[data-photo-health]').textContent=`Santé : ${w.health&&w.health.state?w.health.state:'INDISPONIBLE'}`;
-  card.querySelector('[data-photo-current]').textContent=`Courants mesurés L1/L2/L3 : ${currentText}`;
-  card.querySelector('[data-photo-setpoint]').textContent=`Consigne automate L1/L2/L3 : ${setpointText}`;
-  card.querySelector('[data-photo-power]').textContent=`Puissance : ${powerText} kW`;
+  card.querySelector('[data-photo-health]').textContent=`Santé : ${w.health&&w.health.state?healthLabel(w.health.state):'INDISPONIBLE'}`;
+  renderWallboxTable(card,w);
+  const api=w.api||{};
+  const apiValue=value=>value===null||value===undefined||value===''?'—':`${Number(value).toFixed(1)} A`;
+  const apiText=api.valid?`acu ${apiValue(api.allowed_current)} · amp ${apiValue(api.requested_current)}`:(w.simulated?'simulation · API réelle ignorée':'indisponible');
+  card.querySelector('[data-photo-api]').textContent=`API : ${apiText}`;
  }
+}
+function gaugeValueColor(value,target){
+ if(value===null||value===undefined||value==='')return '#e2e8f0';
+ const numeric=Number(value);
+ const targetNumber=Number(target);
+ if(!Number.isFinite(numeric)||!Number.isFinite(targetNumber)||targetNumber<=0)return '#e2e8f0';
+ const ratio=numeric/targetNumber;
+ if(ratio>=1)return '#f87171';
+ if(ratio>=0.8-1e-9)return '#fbbf24';
+ return '#e2e8f0';
 }
 function gaugeRow(name,label,value,max,target,limit,step,min=0){
  const numeric=value===null||value===undefined||value===''?null:Number(value);
@@ -154,7 +320,7 @@ function gaugeRow(name,label,value,max,target,limit,step,min=0){
  const display=valid?`${numeric.toFixed(1)} A`:'-- A';
  const targetPosition=(target-scaleMin)/range*100;
  const limitPosition=(limit-scaleMin)/range*100;
- return `<div class="gauge-row" data-gauge="${name}"><span class="gauge-label">${label}</span><div class="gauge-main"><div class="gauge-track" title="Cible ${target} A · limite ${limit} A"><div class="gauge-fill" style="left:${fillLeft.toFixed(4)}%;width:${fillWidth.toFixed(4)}%"></div><span class="gauge-target" style="left:${targetPosition.toFixed(4)}%" title="Cible ${target} A"></span><span class="gauge-limit" style="left:${limitPosition.toFixed(4)}%" title="Limite ${limit} A"></span></div><div class="gauge-ticks">${tickHtml}</div></div><span class="gauge-value">${display}</span></div>`;
+ return `<div class="gauge-row" data-gauge="${name}"><span class="gauge-label">${label}</span><div class="gauge-main"><div class="gauge-track" title="Cible ${target} A · limite ${limit} A"><div class="gauge-fill" style="left:${fillLeft.toFixed(4)}%;width:${fillWidth.toFixed(4)}%"></div><span class="gauge-target" style="left:${targetPosition.toFixed(4)}%" title="Cible ${target} A"></span><span class="gauge-limit" style="left:${limitPosition.toFixed(4)}%" title="Limite ${limit} A"></span></div><div class="gauge-ticks">${tickHtml}</div></div><span class="gauge-value" style="color:${gaugeValueColor(value,target)}">${display}</span></div>`;
 }
 function introScaleMin(values){
  const currents=(values||[]).map(value=>value===null||value===undefined||value===''?null:Number(value)).filter(value=>value!==null&&Number.isFinite(value));
@@ -173,21 +339,31 @@ function renderGauges(d){
 }
 function showTab(id,button){document.querySelectorAll('.panel').forEach(e=>e.classList.remove('active'));document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));document.getElementById(id).classList.add('active');if(button)button.classList.add('active');if(id==='tags')chargerTags();if(id==='simulation'&&simulationToken)refreshSimulationStatus();}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function badge(text,state){let cls=state==='HEALTHY'||state===true?'ok':state==='DEGRADED'?'warn':'err';return `<span class="badge ${cls}">${esc(text)}</span>`;}
+function healthLabel(state){const labels={HEALTHY:'SAIN',DEGRADED:'DÉGRADÉ',OFFLINE:'HORS LIGNE',NOT_VERIFIED:'NON VÉRIFIÉ — SIMULATION'};return labels[state]||state||'INDISPONIBLE';}
+function badge(text,state){let cls=state==='HEALTHY'||state===true?'ok':state==='DEGRADED'||state==='NOT_VERIFIED'?'warn':'err';return `<span class="badge ${cls}">${esc(text)}</span>`;}
+function formatBytes(value){if(value===null||value===undefined||value==='')return '—';let number=Number(value);if(!Number.isFinite(number))return '—';const units=['o','Ko','Mo','Go','To'];let index=0;while(number>=1024&&index<units.length-1){number/=1024;index++;}return `${number.toFixed(index?1:0).replace('.',',')} ${units[index]}`;}
+function formatPercent(value){if(value===null||value===undefined||value==='')return '—';const number=Number(value);return Number.isFinite(number)?`${number.toFixed(1).replace('.',',')} %`:'—';}
+const RESOURCE_COLORS={used:'#f87171',cache:'#38bdf8',reserved:'#fbbf24',free:'#4ade80',other:'#94a3b8'};
+function renderResourceGauge(id,resource,label){const box=document.getElementById(id);if(!box)return;if(!resource||!Array.isArray(resource.categories)||!Number(resource.total)){box.innerHTML=`<div class="note">${label} : indisponible</div>`;return;}const total=Number(resource.total);const categories=resource.categories.map(category=>({id:category.id,label:category.label,value:Math.max(0,Number(category.value)||0)}));const color=category=>RESOURCE_COLORS[category.id]||RESOURCE_COLORS.other;const bars=categories.map(category=>`<span class="resource-segment" style="width:${Math.min(100,category.value/total*100).toFixed(4)}%;background:${color(category)}" title="${esc(category.label)} : ${formatBytes(category.value)}"></span>`).join('');const legend=categories.map(category=>`<span><i class="resource-swatch" style="background:${color(category)}"></i>${esc(category.label)} : ${formatBytes(category.value)} (${(category.value/total*100).toFixed(1).replace('.',',')} %)</span>`).join('');box.innerHTML=`<div class="resource-title"><span>${label}</span><strong>${formatPercent(resource.percent)}</strong></div><div class="resource-bar">${bars}</div><div class="resource-legend">${legend}</div>`;}
 function fmtDate(v){return v?new Date(v*1000).toLocaleString('fr-FR'):'Jamais';}
 function dateKey(value){const date=new Date(value*1000);return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;}
-async function maj(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json()||{};latestData=d;renderGauges(d);renderWallboxPhotos(d);renderHealth(d);const mode=document.getElementById('mode');const unavailable=document.getElementById('control_unavailable');const details=document.getElementById('control_details');if(d.intro_l1===undefined){mode.style.display='inline-block';mode.textContent='INDISPONIBLE';mode.className='badge mode-badge err';unavailable.style.display='block';details.style.display='none';document.getElementById('logs_output').textContent=(d.logs||[]).join('\n');return;}const modeLabel=d.mode==='MODE SIMULATION'?'SIMULATION':d.mode||'ACTIF';mode.style.display='inline-block';mode.textContent=modeLabel;mode.className='badge mode-badge '+(modeLabel==='SIMULATION'?'warn':'ok');unavailable.style.display='none';details.style.display='block';document.getElementById('reason').textContent=d.reason||'';document.getElementById('ramp').textContent=`Tour de montée : ${d.ramp_turn||'aucun'} · ${d.constrained?'enveloppe générale contrainte':'enveloppe disponible'}`;const cycle=document.getElementById('cycle');if(cycle&&d.cycle_duration_s!==undefined&&d.cycle_duration_s!==null){cycle.textContent=`Cycle : ${d.cycle_duration_s.toFixed(2)} s / ${(d.cycle_budget_s||2).toFixed(2)} s · version ${d.version||'--'}`;cycle.className=d.cycle_late?'note err':'note';}document.getElementById('logs_output').textContent=(d.logs||[]).join('\n');}catch(e){}}
+function renderLogs(d){const output=document.getElementById('logs_output');const atBottom=output.scrollHeight-output.scrollTop-output.clientHeight<24;output.textContent=(d.logs||[]).join('\n');if(logsFollow||atBottom)output.scrollTop=output.scrollHeight;}
+function prefillNfcScan(d){const walls=Array.isArray(d.wallboxes)?d.wallboxes:[];let candidate=null;for(const w of walls){const serial=String(w.last_scan_serial||'').trim().toLowerCase();const at=Number(w.last_scan_at)||0;if(!serial||!at)continue;const key=serial+':'+at;if(nfcScanKeys[w.name]===key)continue;nfcScanKeys[w.name]=key;if(!candidate||at>candidate.at)candidate={name:w.name,serial,at};}if(!candidate)return;const input=document.getElementById('tag_serial');if(input){input.value=candidate.serial;updateTagSaveState();}const note=document.getElementById('tag_scan_note');if(note)note.textContent=`Scan borne ${candidate.name} à ${fmtDate(candidate.at)} : serial prérempli, choisissez maintenant son libellé.`;}
+function availablePhasesText(values){const phases=Array.isArray(values)?values:[null,null,null];return [0,1,2].map(index=>{const raw=phases[index];if(raw===null||raw===undefined||raw==='')return '--';const value=Number(raw);return Number.isFinite(value)?Math.max(0,value).toFixed(1):'--';}).join(' / ');}
+function rampText(d){const unavailable=d.envelope_unavailable===true;const title=`Tour de montée : ${d.ramp_turn||'aucun'}${unavailable?'':' · '+(d.constrained?'enveloppe générale contrainte':'enveloppe disponible')}`;const detail=unavailable?"Enveloppe générale indisponible en raison de l'indisponibilité de l'onduleur":`L1/L2/L3 : ${availablePhasesText(d.available_phases)} A`;return `${title}\n${detail}`;}
+async function maj(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json()||{};latestData=d;prefillNfcScan(d);renderGauges(d);renderWallboxPhotos(d);renderHealth(d);const mode=document.getElementById('mode');const unavailable=document.getElementById('control_unavailable');const details=document.getElementById('control_details');if(d.intro_l1===undefined){mode.style.display='inline-block';mode.textContent='INDISPONIBLE';mode.className='badge mode-badge err';unavailable.style.display='block';details.style.display='none';renderLogs(d);return;}const modeLabel=d.mode==='MODE SIMULATION'?'SIMULATION':d.mode||'ACTIF';mode.style.display='inline-block';mode.textContent=modeLabel;mode.className='badge mode-badge '+(modeLabel==='SIMULATION'?'warn':'ok');unavailable.style.display='none';details.style.display='block';document.getElementById('reason').textContent=d.reason||'';document.getElementById('ramp').textContent=rampText(d);const cycle=document.getElementById('cycle');if(cycle&&d.cycle_duration_s!==undefined&&d.cycle_duration_s!==null){cycle.textContent=`Cycle : ${d.cycle_duration_s.toFixed(2)} s / ${(d.cycle_budget_s||2).toFixed(2)} s · version ${d.version||'--'}`;cycle.className=d.cycle_late?'note err':'note';}renderLogs(d);}catch(e){}}
 function renderHealth(d){
  d=d||{};
  const walls=Array.isArray(d.wallboxes)?d.wallboxes:[];
- const items=[{name:'Onduleur SolarEdge',state:d.health_se||'INDISPONIBLE',health:d.health_se_detail},{name:'Go-E Controller',state:d.health_ctrl||'INDISPONIBLE',health:d.health_ctrl_detail},...['A','B'].map(name=>{const wall=walls.find(w=>w.name===name);return wall?{name:`Borne Go-E Appt ${name}`,state:wall.health?wall.health.state:'INDISPONIBLE',health:wall.health||null,car:wall.car_state,valid:wall.current_valid,mode:wall.mode,setpoint:wall.setpoint,tag:wall.last_tag,tag_date:wall.last_tag_scan}:{name:`Borne Go-E Appt ${name}`,state:'INDISPONIBLE'};})];
+ const items=[{name:'Onduleur SolarEdge',state:d.health_se||'INDISPONIBLE',health:d.health_se_detail},{name:'Go-E Controller',state:d.health_ctrl||'INDISPONIBLE',health:d.health_ctrl_detail},...['A','B'].map(name=>{const wall=walls.find(w=>w.name===name);return wall?{name:`Borne Go-E Appt ${name}`,state:wall.health?wall.health.state:'INDISPONIBLE',health:wall.health||null,car:wall.car_state,valid:wall.current_valid,mode:wall.mode,setpoint:wall.setpoint,tag:wall.last_scan_serial||wall.last_tag,tag_date:wall.last_scan_at||wall.last_tag_scan}:{name:`Borne Go-E Appt ${name}`,state:'INDISPONIBLE'};})];
  document.getElementById('health_grid').innerHTML=items.map(x=>{
-  const health=x.health?`<p class="note">Erreurs lecture : ${x.health.errors} · erreurs écriture : ${x.health.write_errors}<br>Dernière erreur : ${esc(x.health.last_error||'aucune')}<br>Dernière erreur écriture : ${esc(x.health.last_write_error||'aucune')}</p>`:'<p class="note">État de connexion indisponible.</p>';
-  const wall=x.setpoint?`<p class="note">Voiture : ${x.car} · mesure courante : ${x.valid?'valide':'indisponible'}<br>Mode : ${esc(x.mode)} · consigne : ${x.setpoint.phases}P/${x.setpoint.amp}A<br>Dernier tag : ${esc(x.tag||'aucun')} ${x.tag_date?fmtDate(x.tag_date):''}</p>`:'';
-  return `<div class="card"><h3>${esc(x.name)}</h3><p>${badge(x.state,x.state)}</p>${health}${wall}</div>`;
+  const simulated=d.mode==='SIMULATION'||x.state==='NOT_VERIFIED';
+  const health=simulated?'<p class="note">État réel non vérifié pendant la simulation. Les valeurs de charge affichées sont simulées ; la connexion et la santé réelle des appareils ne sont pas contrôlées.</p>':x.health?`<p class="note">Erreurs lecture : ${x.health.errors} · erreurs écriture : ${x.health.write_errors}<br>Dernière erreur : ${esc(x.health.last_error||'aucune')}<br>Dernière erreur écriture : ${esc(x.health.last_write_error||'aucune')}</p>`:'<p class="note">État de connexion indisponible.</p>';
+  const wall=x.setpoint?`<p class="note">Voiture : ${x.car} · mesure courante : ${x.valid?'valide':'indisponible'}<br>Mode : ${esc(x.mode)} · consigne : ${x.setpoint.phases}P/${x.setpoint.amp}A<br>Dernier scan NFC : ${esc(x.tag||'aucun')} ${x.tag_date?fmtDate(x.tag_date):''}</p>`:'';
+  return `<div class="card"><h3>${esc(x.name)}</h3><p>${badge(healthLabel(x.state),x.state)}</p>${health}${wall}</div>`;
  }).join('');
 }
-async function chargerLogs(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json()||{};document.getElementById('logs_output').textContent=(d.logs||[]).join('\n');}catch(e){document.getElementById('logs_output').textContent='Erreur de lecture des logs';}}
+async function chargerLogs(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json()||{};renderLogs(d);}catch(e){document.getElementById('logs_output').textContent='Erreur de lecture des logs';}}
 async function copierLogs(){try{await navigator.clipboard.writeText(document.getElementById('logs_output').textContent);}catch(e){}}
 async function chargerTrace(){const p=document.getElementById('trace');p.style.display='block';p.textContent='Chargement...';try{const r=await fetch('/api/trace_tail',{cache:'no-store'});p.textContent=await r.text();}catch(e){p.textContent='Erreur de lecture de la trace';}}
 async function chargerTags(){try{const r=await fetch('/api/tags',{cache:'no-store'});const d=await r.json();tagsCache=d.tags||[];renderTagsManage();renderTagsHistory();}catch(e){document.getElementById('tags_manage').textContent='Erreur de lecture des tags';document.getElementById('tags_history').textContent='Erreur de lecture de l’historique';}}
@@ -204,9 +380,66 @@ async function downloadSimulationPackAfterAuth(){const password=document.getElem
 async function simulationFetch(path){const r=await fetch(path,{headers:{Authorization:'Bearer '+simulationToken},cache:'no-store'});if(r.status===401||r.status===403){lockSimulation();throw new Error('Session dashboard expirée. Reconnectez-vous.');}return r;}
 async function refreshSimulationStatus(){if(!simulationToken)return;try{const r=await simulationFetch('/api/simulation/status');const d=await r.json();if(!r.ok)throw new Error(d.error||'Erreur');document.getElementById('simulation_status').textContent=`État : ${d.state||'IDLE'}\nIP du PC : ${d.peer_ip||'aucune'}\nReconnexion restante : ${d.grace_remaining===null||d.grace_remaining===undefined?'—':Math.ceil(d.grace_remaining)+' s'}`;}catch(e){document.getElementById('simulation_status').textContent=e.message;}}
 async function downloadSimulationPack(){try{const r=await simulationFetch('/api/simulation/pack');if(!r.ok)throw new Error('Téléchargement refusé');const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Delestage-Simulation.bat';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){document.getElementById('simulation_status').textContent=e.message;}}
-async function majSysTemp(){const box=document.getElementById('r2s_temps');if(!box)return;try{const r=await fetch('/api/sys',{cache:'no-store'});if(!r.ok){box.textContent='HTTP '+r.status;return;}const d=await r.json();if(!d.temps||!d.temps.length){box.textContent='Aucune sonde exposée';return;}box.innerHTML=d.temps.map(z=>{const col=z.c>=75?'#f87171':z.c>=60?'#fbbf24':'#4ade80';const lbl=esc(z.name.replace(/-thermal$/i,'').toUpperCase());return `<div style="display:flex;justify-content:space-between"><span>${lbl}</span><span style="color:${col}">${z.c.toFixed(1)} &deg;C</span></div>`;}).join('');}catch(e){box.textContent='Erreur lecture : '+e.message;}}
+function metricRow(label,value,color){
+ const style=color?' style="color:'+color+'"':'';
+ return `<div class="metric-row"><span>${esc(label)}</span><span class="metric-value"${style}>${esc(value)}</span></div>`;
+}
+function cpuColor(value){const number=Number(value);if(!Number.isFinite(number))return '';return number>=80?'#f87171':number>=50?'#fbbf24':'#4ade80';}
+async function majSysTemp(){
+ const box=document.getElementById('r2s_temps');
+ if(!box)return;
+ try{
+  const r=await fetch('/api/sys',{cache:'no-store'});
+  if(!r.ok){box.textContent='HTTP '+r.status;return;}
+  const d=await r.json();
+  if(!d.temps||!d.temps.length){box.textContent='Aucune sonde exposée';}
+  else{
+   box.innerHTML=d.temps.map(z=>{
+    const col=z.c>=75?'#f87171':z.c>=60?'#fbbf24':'#4ade80';
+    const lbl=z.name.replace(/-thermal$/i,'').toUpperCase();
+    return metricRow(lbl,`${z.c.toFixed(1)} °C`,col);
+   }).join('');
+  }
+  const cpu=document.getElementById('r2s_cpu');
+  if(cpu){
+   const percent=d.cpu&&d.cpu.percent!==null&&d.cpu.percent!==undefined?Number(d.cpu.percent):null;
+   const valid=percent!==null&&Number.isFinite(percent);
+   cpu.innerHTML=metricRow('Charge CPU',valid?formatPercent(percent):'mesure en cours...',valid?cpuColor(percent):'');
+  }
+  renderResourceGauge('r2s_ram',d.ram,'RAM — occupée');
+  renderResourceGauge('r2s_emmc',d.emmc,'eMMC — utilisé');
+ }catch(e){box.textContent='Erreur lecture : '+e.message;}
+}
+document.getElementById('logs_output').addEventListener('scroll',function(){logsFollow=this.scrollHeight-this.scrollTop-this.clientHeight<24;});
 renderGauges({});renderWallboxPhotos({});renderHealth({});renderTagsManage();renderTagsHistory();updateTagSaveState();setInterval(maj,1000);setInterval(()=>{if(latestData)renderWallboxPhotos(latestData);},100);setInterval(majSysTemp,5000);setInterval(()=>{if(simulationToken&&document.getElementById('simulation').classList.contains('active'))refreshSimulationStatus();},5000);maj();majSysTemp();chargerTags();
 </script></body></html>"""
+
+HISTORY_TAB = "<button class=\"tab\" onclick=\"showTab('history',this)\">Courbes</button>"
+HISTORY_PANEL = r'''<section id="history" class="panel"><div class="card"><h3>Courbes des courants</h3><p class="note">Chargement à la demande, limité à sept jours. Cette fonction ne modifie pas le contrôle temps réel.</p><label for="history_source">Source</label><select id="history_source"><option value="intro">Introduction générale</option><option value="appt_a">Appartement A</option><option value="appt_b">Appartement B</option></select><label for="history_range">Période</label><select id="history_range"><option value="1">24 heures</option><option value="7" selected>7 jours</option></select><div class="actions"><button onclick="chargerHistory()">Actualiser le graphique</button></div><p id="history_status" class="note">Aucune donnée chargée.</p><canvas id="history_chart" width="1000" height="360" style="width:100%;max-width:1000px;height:auto;background:#0f172a"></canvas><script>
+function drawHistory(d){
+ const canvas=document.getElementById('history_chart');if(!canvas)return;
+ const ctx=canvas.getContext('2d');const width=canvas.width;const height=canvas.height;
+ ctx.fillStyle='#0f172a';ctx.fillRect(0,0,width,height);
+ const points=Array.isArray(d.series)?d.series:[];const colors=['#38bdf8','#fbbf24','#f87171'];
+ let minimum=Infinity;let maximum=-Infinity;
+ points.forEach(point=>(point.values||[]).forEach(value=>{if(typeof value==='number'&&Number.isFinite(value)){minimum=Math.min(minimum,value);maximum=Math.max(maximum,value);}}));
+ if(!points.length||!Number.isFinite(minimum)||!Number.isFinite(maximum)){ctx.fillStyle='#94a3b8';ctx.font='14px monospace';ctx.fillText('Aucune donnée disponible',20,30);return;}
+ if(minimum===maximum){minimum-=1;maximum+=1;}
+ const pad=42;const x=index=>pad+index*(width-2*pad)/Math.max(1,points.length-1);const y=value=>height-pad-(value-minimum)*(height-2*pad)/(maximum-minimum);
+ colors.forEach((color,phase)=>{ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=2;let started=false;points.forEach((point,index)=>{const value=(point.values||[])[phase];if(typeof value!=='number'||!Number.isFinite(value)){started=false;return;}const px=x(index);const py=y(value);if(!started){ctx.moveTo(px,py);started=true;}else{ctx.lineTo(px,py);}});ctx.stroke();});
+ ctx.fillStyle='#e2e8f0';ctx.font='12px monospace';ctx.fillText(maximum.toFixed(1)+' A',4,16);ctx.fillText(minimum.toFixed(1)+' A',4,height-8);
+}
+async function chargerHistory(){
+ const source=document.getElementById('history_source').value;const days=document.getElementById('history_range').value;const status=document.getElementById('history_status');status.textContent='Chargement...';
+ try{const response=await fetch('/api/history?source='+encodeURIComponent(source)+'&days='+encodeURIComponent(days),{cache:'no-store'});const data=await response.json();if(!response.ok)throw new Error(data.error||'Erreur HTTP');drawHistory(data);status.textContent=(data.series||[]).length+' points affichés · résolution '+data.bucket_seconds+' s';}catch(error){status.textContent='Graphique indisponible : '+error.message;}
+}
+</script></div></section>'''
+
+
+def render_html():
+    tab = HISTORY_TAB if HISTORY_ENABLED else ""
+    panel = HISTORY_PANEL if HISTORY_ENABLED else ""
+    return HTML.replace("<!-- HISTORY_TAB -->", tab).replace("<!-- HISTORY_PANEL -->", panel)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -247,6 +480,32 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        if path == "/api/history":
+            if not HISTORY_ENABLED:
+                self._json({"error": "Route inconnue"}, 404)
+                return
+            try:
+                query = parse_qs(urlparse(self.path).query)
+                days = float(query.get("days", ["7"])[0])
+                if not 0 < days <= 7:
+                    raise ValueError("la période doit être comprise entre 0 et 7 jours")
+                max_points = int(query.get("max_points", [str(HISTORY_MAX_POINTS)])[0])
+                import history_archive
+                end = time.time()
+                self._json(history_archive.query_history(
+                    HISTORY_DIR,
+                    source=query.get("source", ["intro"])[0],
+                    start=end - days * 86400,
+                    end=end,
+                    max_points=max_points,
+                ))
+            except ImportError:
+                self._json({"error": "Module d’historique indisponible"}, 503)
+            except (ValueError, TypeError) as exc:
+                self._json({"error": str(exc)}, 400)
+            except Exception:
+                self._json({"error": "Historique indisponible"}, 503)
+            return
         if path == "/api/data":
             try:
                 with open(STATE_FILE, "rb") as handle:
@@ -322,12 +581,17 @@ class Handler(BaseHTTPRequestHandler):
                     zones.append({"name": name, "c": round(value / (1000.0 if abs(value) > 200 else 1.0), 1)})
                 except (OSError, ValueError):
                     continue
-            self._json({"temps": zones})
+            self._json({
+                "temps": zones,
+                "cpu": {"percent": cpu_percent()},
+                "ram": memory_resource(),
+                "emmc": storage_resource(),
+            })
             return
         if path.startswith("/api/"):
             self._json({"error": "Route inconnue"}, 404)
             return
-        self._response(200, HTML, "text/html; charset=utf-8")
+        self._response(200, render_html(), "text/html; charset=utf-8")
 
     def _stream_trace(self):
         self.send_response(200)
@@ -382,15 +646,19 @@ class Handler(BaseHTTPRequestHandler):
                 if not pam_auth.authenticate(password):
                     self._json({"error": "Mot de passe du compte delestage invalide"}, 403)
                     return
-                if action == "add":
-                    item = TAG_STORE.add(serial, str(data.get("label", "")))
-                    self._json({"ok": True, "tag": item})
-                    return
-                if action == "delete":
-                    if not TAG_STORE.delete(serial):
-                        self._json({"error": "Tag introuvable"}, 404)
+                try:
+                    if action == "add":
+                        item = TAG_STORE.add(serial, str(data.get("label", "")))
+                        self._json({"ok": True, "tag": item})
                         return
-                    self._json({"ok": True})
+                    if action == "delete":
+                        if not TAG_STORE.delete(serial):
+                            self._json({"error": "Tag introuvable"}, 404)
+                            return
+                        self._json({"ok": True})
+                        return
+                except OSError as exc:
+                    self._json({"error": "Stockage des tags indisponible : %s" % (exc.strerror or type(exc).__name__)}, 500)
                     return
                 self._json({"error": "Action inconnue"}, 400)
                 return

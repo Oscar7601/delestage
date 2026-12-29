@@ -6,7 +6,7 @@ param(
     [int]$DashboardPort = 8080,
     [string]$BackupRoot = (Join-Path $env:USERPROFILE "Desktop\NanoPi_Backup"),
     [string]$Repository = "Oscar7601/delestage",
-    [string]$SourceRef = "vibe/simulation-pack-fea392",
+    [string]$SourceRef = "vibe/v4-demandes-voiture-fea392",
     [ValidateSet("Start", "Stop")]
     [string]$Action = "Start"
 )
@@ -137,7 +137,8 @@ Unblock-File -Path $deploymentScript
     -BackupRoot $BackupRoot `
     -Repository $Repository `
     -SourceRef $SourceRef `
-    -RestartServices @()
+    -RestartServices @() `
+    -SkipTagsConfiguration
 if ($LASTEXITCODE -ne 0) {
     throw "Le déploiement a échoué ; delestage.service n'a pas été redémarré."
 }
