@@ -271,6 +271,63 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(states["A"].setpoint.phases, 1)
         self.assertEqual(states["A"].currents, [0.0, 16.0, 0.0])
 
+    def test_simulation_compatible_phase_falls_back_to_single_phase(self):
+        for name, apartment in (("A", [20, 5, 7.5]), ("B", [16, 20, 14])):
+            with self.subTest(name=name):
+                payload = {
+                    "intro": [13, 13, 13],
+                    "appt_a": [9.5, 5, 7.5],
+                    "appt_b": [16, 19, 14],
+                    "car": {"A": 1, "B": 1},
+                    "phases": {"A": 3, "B": 3},
+                    "request": {"A": 16, "B": 16},
+                }
+                payload["appt_a" if name == "A" else "appt_b"] = apartment
+                payload["car"][name] = 2
+                states = {"A": c.WallboxState("A", car_state=1), "B": c.WallboxState("B", car_state=1)}
+                state = states[name]
+                state.car_state = 2
+                state.simulated = True
+                state.current_valid = True
+                state.currents = [6.0, 6.0, 6.0]
+                state.setpoint = c.Setpoint(phases=3, amp=6, off=False)
+                state.health.read_ok(now=0.0)
+                base = app.simulation_measurements(payload)
+                app.prepare_simulation_states(states, payload, 1.0)
+                allocation, _ = app.allocate_simulation_cycle(
+                    states, base, payload, 2.0,
+                    lambda measurements, now: c.allocate(states, measurements, "B", now=now),
+                )
+                self.assertEqual(allocation.setpoints[name].phases, 1)
+                self.assertFalse(allocation.setpoints[name].off)
+                self.assertEqual(state.currents, [0.0, 6.0, 0.0] if name == "A" else [0.0, 0.0, 6.0])
+
+    def test_simulation_compatible_phase_returns_to_three_phase_when_safe(self):
+        payload = {
+            "intro": [13, 13, 13],
+            "appt_a": [9.5, 5, 7.5],
+            "appt_b": [16, 10, 14],
+            "car": {"A": 1, "B": 2},
+            "phases": {"A": 3, "B": 3},
+            "request": {"A": 16, "B": 16},
+        }
+        states = {"A": c.WallboxState("A", car_state=1), "B": c.WallboxState("B", car_state=2)}
+        state = states["B"]
+        state.simulated = True
+        state.current_valid = True
+        state.currents = [0.0, 0.0, 6.0]
+        state.setpoint = c.Setpoint(phases=1, amp=6, off=False)
+        state.phase_switch_ready = False
+        state.health.read_ok(now=0.0)
+        base = app.simulation_measurements(payload)
+        app.prepare_simulation_states(states, payload, 1.0)
+        allocation, _ = app.allocate_simulation_cycle(
+            states, base, payload, 2.0,
+            lambda measurements, now: c.allocate(states, measurements, "B", now=now),
+        )
+        self.assertEqual(allocation.setpoints["B"].phases, 3)
+        self.assertEqual(state.currents, [6.0, 6.0, 6.0])
+
     def test_simulation_respects_requested_single_phase_mapping(self):
         states = {"A": c.WallboxState("A", car_state=2), "B": c.WallboxState("B", car_state=1)}
         payload = {

@@ -338,6 +338,7 @@ def _candidate_setpoints(state, automatic, selected, free_normal, free_auto, nor
     if state.control_inhibited or not state.car_present or state.health.state(now) == OFFLINE:
         return [off_setpoint(state)]
     current = state.setpoint
+    phase_switch_ready = state.phase_switch_ready or getattr(state, "simulated", False)
     if state.car_state == 4:
         return [current]
     result = []
@@ -350,13 +351,13 @@ def _candidate_setpoints(state, automatic, selected, free_normal, free_auto, nor
         if automatic and not normal_override:
             if selected:
                 result.append(Setpoint(phases=1, amp=MIN_CHARGE_A, off=False))
-                if state.phase_switch_ready:
+                if phase_switch_ready:
                     result.append(Setpoint(phases=3, amp=MIN_CHARGE_A, off=False))
             else:
                 result.append(off_setpoint(state))
         elif selected:
             result.append(Setpoint(phases=1, amp=MIN_CHARGE_A, off=False))
-            if state.phase_switch_ready:
+            if phase_switch_ready:
                 result.append(Setpoint(phases=3, amp=MIN_CHARGE_A, off=False))
         return result
     for amp in range(MIN_CHARGE_A, MAX_CHARGE_A + 1):
@@ -368,7 +369,7 @@ def _candidate_setpoints(state, automatic, selected, free_normal, free_auto, nor
                 result.append(Setpoint(phases=current.phases, amp=amp, off=False))
     if current.phases == 3:
         result.append(Setpoint(phases=1, amp=MIN_CHARGE_A, off=False))
-    elif selected and healthy and state.phase_switch_ready:
+    elif selected and healthy and phase_switch_ready:
         result.append(Setpoint(phases=3, amp=MIN_CHARGE_A, off=False))
     return result
 
@@ -378,9 +379,9 @@ def candidate_setpoints(state, automatic, selected, free_normal, free_auto, norm
     if not getattr(state, "simulated", False):
         return candidates
     requested = getattr(state, "requested_phase", None)
-    if requested not in (1, 3):
+    if requested != 1:
         return candidates
-    return [candidate for candidate in candidates if candidate.off or candidate.phases == requested]
+    return [candidate for candidate in candidates if candidate.off or candidate.phases == 1]
 
 
 def candidate_lists(states, base_a, base_b, base_intro, selected, normal_override=False, now=None):

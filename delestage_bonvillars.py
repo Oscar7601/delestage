@@ -626,7 +626,7 @@ def constrain_simulation_phases(states, measurements, allocation, payload, now):
     for name in ("A", "B"):
         desired = requested_phases.get(name)
         target = allocation.setpoints[name]
-        if target.off or desired not in (1, 3) or target.phases == desired:
+        if target.off or desired != 1 or target.phases == 1:
             continue
         candidate = Setpoint(phases=desired, amp=target.amp, off=False)
         other_name = "B" if name == "A" else "A"
