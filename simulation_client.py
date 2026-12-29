@@ -24,6 +24,7 @@ GOE_PHOTO_SUBSAMPLE = 3
 GOE_RING_CENTER_X = 399.3186570662448
 GOE_RING_CENTER_Y = 868.5275352648889
 GOE_RING_RADIUS = 272.443792665552
+GOE_POWER_RIGHT_RATIO = 0.74
 GOE_LED_COUNT = 24
 BG = "#0f172a"
 CARD = "#1e293b"
@@ -161,22 +162,13 @@ class GoECoreWidget(ttk.Frame):
             y = (GOE_RING_CENTER_Y + GOE_RING_RADIUS * math.sin(angle)) * scale_y
             led = self.canvas.create_oval(x - led_radius, y - led_radius, x + led_radius, y + led_radius, fill="#2b303a", outline="")
             self.led_ids.append(led)
-        decimal_x = (GOE_RING_CENTER_X + GOE_RING_RADIUS / 2.0) * scale_x
+        power_right_x = self.photo.width() * GOE_POWER_RIGHT_RATIO
         power_y = GOE_RING_CENTER_Y * scale_y
         power_font_size = max(10, int(round(self.photo.width() * 0.083)))
         power_font = ("Consolas", power_font_size, "bold")
-        self.power_decimal_x = decimal_x
-        self.power_font_size = power_font_size
-        self.power_integer_id = self.canvas.create_text(
-            decimal_x - power_font_size * 0.25, power_y,
-            text="0", anchor="e", fill="#ffffff", font=power_font,
-        )
-        self.power_separator_id = self.canvas.create_text(
-            decimal_x, power_y, text=".", anchor="center", fill="#ffffff", font=power_font,
-        )
-        self.power_fraction_id = self.canvas.create_text(
-            decimal_x + power_font_size * 0.25, power_y,
-            text="0", anchor="w", fill="#ffffff", font=power_font,
+        self.power_id = self.canvas.create_text(
+            power_right_x, power_y,
+            text="0.0", anchor="e", fill="#ffffff", font=power_font,
         )
         self.lbl_info = tk.Label(
             self,
@@ -199,18 +191,6 @@ class GoECoreWidget(ttk.Frame):
             self._last_info = key
             self.lbl_info.config(text=texte, fg=couleur)
 
-    def _position_power_digits(self):
-        integer_box = self.canvas.bbox(self.power_integer_id)
-        if integer_box:
-            x, y = self.canvas.coords(self.power_integer_id)
-            desired_right = self.power_decimal_x - self.power_font_size * 0.25
-            self.canvas.coords(self.power_integer_id, x + desired_right - integer_box[2], y)
-        fraction_box = self.canvas.bbox(self.power_fraction_id)
-        if fraction_box:
-            x, y = self.canvas.coords(self.power_fraction_id)
-            desired_left = self.power_decimal_x + self.power_font_size * 0.25
-            self.canvas.coords(self.power_fraction_id, x + desired_left - fraction_box[0], y)
-
     def _appliquer_power(self, value):
         if value is None:
             text = "--.-"
@@ -221,10 +201,7 @@ class GoECoreWidget(ttk.Frame):
                 text = "--.-"
             else:
                 text = "%.1f" % max(0.0, number) if math.isfinite(number) else "--.-"
-        integer, fraction = text.split(".")
-        self.canvas.itemconfig(self.power_integer_id, text=integer)
-        self.canvas.itemconfig(self.power_fraction_id, text=fraction)
-        self._position_power_digits()
+        self.canvas.itemconfig(self.power_id, text=text)
 
     def mettre_a_jour(self, branchee, en_pause, phases, amp_reelle, puissance_kw, en_panne=False, off=False):
         current_value = 0.0

@@ -204,15 +204,18 @@ class SimulationPackTests(unittest.TestCase):
         self.assertNotIn('("intro", "Introduction générale"', source)
         self.assertIn("value=16.0", source)
         self.assertIn('tk.StringVar(value="absent")', source)
-        self.assertIn("decimal_x = (GOE_RING_CENTER_X + GOE_RING_RADIUS / 2.0)", source)
+        self.assertIn("GOE_POWER_RIGHT_RATIO = 0.74", source)
         self.assertIn('fill="#ffffff"', source)
         self.assertNotIn('text="kW"', source)
         self.assertNotIn("kW |", source)
         self.assertIn('text="Quitter"', source)
         self.assertIn("daemon=False", source)
         self.assertIn("def _stop_on_close", source)
-        self.assertIn("def _position_power_digits", source)
-        self.assertIn('anchor="center"', source)
+        self.assertIn("self.power_id", source)
+        self.assertIn('anchor="e"', source)
+        self.assertNotIn("_position_power_digits", source)
+        self.assertNotIn("power_integer_id", source)
+        self.assertNotIn("power_fraction_id", source)
         self.assertIn('root.state("zoomed")', source)
         self.assertNotIn("-fullscreen", source)
         self.assertIn("root.after(1000, self.heartbeat_loop)", source)
@@ -332,16 +335,14 @@ class SimulationPackTests(unittest.TestCase):
         class FakeWidget:
             def __init__(self):
                 self.canvas = Canvas()
-                self.power_integer_id = 1
-                self.power_fraction_id = 2
-                self._position_power_digits = lambda: None
+                self.power_id = 1
 
         fake = FakeWidget()
         namespace["_appliquer_power"](fake, 12.34)
-        self.assertEqual(fake.canvas.config, [(1, {"text": "12"}), (2, {"text": "3"})])
+        self.assertEqual(fake.canvas.config, [(1, {"text": "12.3"})])
         fake.canvas.config.clear()
         namespace["_appliquer_power"](fake, None)
-        self.assertEqual(fake.canvas.config, [(1, {"text": "--"}), (2, {"text": "-"})])
+        self.assertEqual(fake.canvas.config, [(1, {"text": "--.-"})])
 
     def test_controller_snapshot_exposes_payload_and_expires_after_grace(self):
         access = self.unlock()
