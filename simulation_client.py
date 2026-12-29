@@ -5,6 +5,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 import tkinter as tk
 import urllib.error
 import urllib.request
@@ -19,7 +20,7 @@ DATA_URL = "http://%s:%s/api/data" % (NANOPI_HOST, NANOPI_PORT)
 
 GOE_IMAGE_WIDTH = 800
 GOE_IMAGE_HEIGHT = 1280
-GOE_PHOTO_SUBSAMPLE = 8
+GOE_PHOTO_SUBSAMPLE = 3
 GOE_RING_CENTER_X = 399.3186570662448
 GOE_RING_CENTER_Y = 868.5275352648889
 GOE_RING_RADIUS = 272.443792665552
@@ -61,6 +62,59 @@ def format_amp(value, suffix=" A/ph"):
         return "indisponible"
 
 
+def goe_blend(level):
+    ratio = max(0.0, min(1.0, float(level or 0.0)))
+    base = (43, 48, 58)
+    blue = (51, 181, 255)
+    return "#%02x%02x%02x" % tuple(
+        int(base[index] + (blue[index] - base[index]) * ratio + 0.5)
+        for index in range(3)
+    )
+
+
+def goe_led_colors(wall, now_ms):
+    colors = ["#2b303a"] * GOE_LED_COUNT
+    setpoint = wall.get("setpoint")
+    health = wall.get("health") or {}
+    if not setpoint or health.get("state") == "OFFLINE":
+        return colors
+    currents = wall.get("currents") if isinstance(wall.get("currents"), list) else [0.0, 0.0, 0.0]
+    try:
+        max_current = max(float(value) for value in currents)
+    except (TypeError, ValueError):
+        max_current = 0.0
+    try:
+        car_state = int(wall.get("car_state", 0))
+    except (TypeError, ValueError):
+        car_state = 0
+    connected = wall.get("car_present") is True or 2 <= car_state <= 4
+    actual = wall.get("actual") or {}
+    force = actual.get("337", actual.get(337))
+    off = int(force) == 1 if force is not None else bool(setpoint.get("off"))
+    charging = not off and connected and bool(wall.get("current_valid")) and max_current > 0.2
+    if off:
+        phase = (now_ms % 4000) / 1000.0
+        level = phase / 2.0 if phase < 2 else (4.0 - phase) / 2.0
+        for index in range(6):
+            colors[index] = goe_blend(level)
+    elif not charging:
+        for index in range(6):
+            colors[index] = "#33b5ff"
+    else:
+        speed = 0.08 + 0.22 * max(0.0, min(1.0, (max_current - 6.0) / 10.0))
+        head = int((now_ms / 1000.0) * speed * GOE_LED_COUNT) % GOE_LED_COUNT
+        try:
+            phases = int(actual.get("332", actual.get(332, setpoint.get("phases", 3))))
+        except (TypeError, ValueError):
+            phases = 3
+        heads = [head] if phases == 1 else [head, (head + 8) % GOE_LED_COUNT, (head + 16) % GOE_LED_COUNT]
+        for center in heads:
+            colors[center] = "#33b5ff"
+            colors[(center - 1) % GOE_LED_COUNT] = "#0077e6"
+            colors[(center - 2) % GOE_LED_COUNT] = "#0a4a8f"
+    return colors
+
+
 def load_goe_photo():
     data = base64.b64decode(GOE_IMAGE_BASE64)
     handle = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
@@ -80,7 +134,6 @@ class GoECoreWidget(ttk.Frame):
     def __init__(self, parent, nom_borne):
         super().__init__(parent)
         self.nom_borne = nom_borne
-        self.angle_idx = 0
         self._last_info = None
         self._last_leds = ["#2b303a"] * GOE_LED_COUNT
         self.photo = load_goe_photo().subsample(GOE_PHOTO_SUBSAMPLE)
@@ -96,16 +149,17 @@ class GoECoreWidget(ttk.Frame):
         self.led_ids = []
         scale_x = self.photo.width() / GOE_IMAGE_WIDTH
         scale_y = self.photo.height() / GOE_IMAGE_HEIGHT
+        led_radius = max(1.5, 3.5 * self.photo.width() / 240.0)
         for index in range(GOE_LED_COUNT):
             angle = math.radians(index * (360.0 / GOE_LED_COUNT) - 90.0)
             x = (GOE_RING_CENTER_X + GOE_RING_RADIUS * math.cos(angle)) * scale_x
             y = (GOE_RING_CENTER_Y + GOE_RING_RADIUS * math.sin(angle)) * scale_y
-            led = self.canvas.create_oval(x - 3.2, y - 3.2, x + 3.2, y + 3.2, fill="#2b303a", outline="")
+            led = self.canvas.create_oval(x - led_radius, y - led_radius, x + led_radius, y + led_radius, fill="#2b303a", outline="")
             self.led_ids.append(led)
         self.lbl_info = tk.Label(
             self,
             text="0.00 kW | 0.0 A/ph | 3P",
-            font=("Consolas", 9, "bold"),
+            font=("Consolas", 10, "bold"),
             bg=CARD,
             fg=TEXT,
         )
@@ -123,44 +177,43 @@ class GoECoreWidget(ttk.Frame):
             self._last_info = key
             self.lbl_info.config(text=texte, fg=couleur)
 
-    def mettre_a_jour(self, branchee, en_pause, phases, amp_reelle, puissance_kw, en_panne=False):
-        couleurs = ["#2b303a"] * GOE_LED_COUNT
+    def mettre_a_jour(self, branchee, en_pause, phases, amp_reelle, puissance_kw, en_panne=False, off=False):
+        current_value = 0.0
+        current_valid = True
         if not branchee:
-            for index in range(0, GOE_LED_COUNT, 4):
-                couleurs[index] = MUTED
-            self._appliquer_leds(couleurs)
-            self._appliquer_info("0.00 kW | 0.0 A/ph | %dP" % phases, MUTED)
-            return
-        if amp_reelle is None:
-            self._appliquer_leds(["#1d4e6e"] * GOE_LED_COUNT)
-            self._appliquer_info("Consigne NanoPi indisponible", MUTED)
-            return
-        if en_pause or amp_reelle <= 0.2:
-            self._appliquer_leds(["#1d4e6e"] * GOE_LED_COUNT)
-            self._appliquer_info(
-                "0.00 kW | 0.0 A/ph | %dP (Pause)" % phases,
-                "#fbbf24",
-            )
-            return
-        self.angle_idx = (self.angle_idx + 1) % GOE_LED_COUNT
-        if phases == 1:
-            tetes = [self.angle_idx]
+            info = "0.00 kW | 0.0 A/ph | %dP" % phases
+            info_color = MUTED
+            off = True
+        elif amp_reelle is None:
+            info = "Consigne NanoPi indisponible"
+            info_color = MUTED
+            current_valid = False
         else:
-            tetes = [
-                self.angle_idx,
-                (self.angle_idx + GOE_LED_COUNT // 3) % GOE_LED_COUNT,
-                (self.angle_idx + 2 * GOE_LED_COUNT // 3) % GOE_LED_COUNT,
-            ]
-        for tete in tetes:
-            couleurs[(tete - 2) % GOE_LED_COUNT] = "#0a4a8f"
-            couleurs[(tete - 1) % GOE_LED_COUNT] = "#0077e6"
-            couleurs[tete] = "#33b5ff"
-        self._appliquer_leds(couleurs)
-        suffixe = " [EEPROM]" if en_panne else ""
-        self._appliquer_info(
-            "%.2f kW | %.1f A/ph | %dP%s" % (puissance_kw, amp_reelle, phases, suffixe),
-            "#fbbf24" if en_panne else ACCENT,
-        )
+            current_value = max(0.0, float(amp_reelle))
+            if en_pause or current_value <= 0.2:
+                state_label = "Pause" if en_pause else "En attente"
+                info = "0.00 kW | 0.0 A/ph | %dP (%s)" % (phases, state_label)
+                info_color = "#fbbf24"
+            else:
+                suffixe = " [EEPROM]" if en_panne else ""
+                info = "%.2f kW | %.1f A/ph | %dP%s" % (puissance_kw, current_value, phases, suffixe)
+                info_color = "#fbbf24" if en_panne else ACCENT
+        setpoint = {
+            "phases": phases,
+            "amp": 0 if off else int(current_value),
+            "off": bool(off),
+        }
+        wall = {
+            "setpoint": setpoint,
+            "actual": {337: 1 if off else 2, 332: phases},
+            "health": {"state": "HEALTHY"},
+            "currents": [current_value] * 3 if current_valid else [0.0, 0.0, 0.0],
+            "current_valid": current_valid,
+            "car_present": bool(branchee),
+            "car_state": (4 if en_pause else 2) if branchee else 1,
+        }
+        self._appliquer_leds(goe_led_colors(wall, time.time() * 1000.0))
+        self._appliquer_info(info, info_color)
 
 
 class SimulationClient:
@@ -262,7 +315,7 @@ class SimulationClient:
             self.heartbeat_active = False
             return
         self.heartbeat()
-        self.app.root.after(5000, self.heartbeat_loop)
+        self.app.root.after(1000, self.heartbeat_loop)
 
     def heartbeat(self):
         if self.closing or not self.registered or self.busy:
@@ -298,6 +351,26 @@ class SimulationClient:
         self.app.root.destroy()
 
 
+def set_dark_title_bar(root):
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        hwnd = root.winfo_id()
+        if not hwnd:
+            return
+        value = ctypes.c_int(1)
+        result = ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd, 20, ctypes.byref(value), ctypes.sizeof(value)
+        )
+        if result != 0:
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, 19, ctypes.byref(value), ctypes.sizeof(value)
+            )
+    except (AttributeError, OSError, ValueError):
+        pass
+
+
 class SimulationApp:
     def __init__(self, root):
         self.root = root
@@ -305,6 +378,9 @@ class SimulationApp:
         root.geometry("1100x900")
         root.minsize(950, 750)
         root.configure(bg=BG)
+        root.attributes("-fullscreen", True)
+        root.bind("<Escape>", lambda _event: root.attributes("-fullscreen", False))
+        root.after(100, lambda: set_dark_title_bar(root))
         self.fields = {}
         self.keba_active = tk.BooleanVar(value=False)
         self.nano_setpoints = {"a": None, "b": None}
@@ -405,21 +481,38 @@ class SimulationApp:
         ttk.Label(frame, textvariable=self.error, foreground="red").pack(anchor=tk.W)
         measurements = ttk.LabelFrame(frame, text="Mesures simulées (A)", padding=6)
         measurements.pack(fill=tk.X, pady=4)
-        for column, (name, label, minimum, maximum) in enumerate((
-            ("intro", "Introduction générale", -63, 63),
-            ("appt_a", "Appartement A — mesure", 0, 35),
-            ("appt_b", "Appartement B — hors Keba", 0, 35),
+        commun = ttk.LabelFrame(measurements, text="Communs", padding=6)
+        commun.grid(row=0, column=0, columnspan=2, padx=6, sticky="nsew")
+        measurements.columnconfigure(0, weight=1, uniform="measurements")
+        measurements.columnconfigure(1, weight=1, uniform="measurements")
+        self.add_slider(
+            commun,
+            "intro_common",
+            "PAC + PV + Batterie (pour pompe à chaleur)",
+            -63,
+            63,
+            label_width=38,
+        )
+        ttk.Label(
+            commun,
+            text="Valeur commune envoyée sur L1/L2/L3.",
+            foreground=MUTED,
+            wraplength=360,
+        ).pack(anchor=tk.W, pady=(4, 0))
+        for column, (name, label) in enumerate((
+            ("appt_a", "Appartement A — mesure"),
+            ("appt_b", "Appartement B — hors Keba"),
         )):
             group = ttk.LabelFrame(measurements, text=label, padding=6)
-            group.grid(row=0, column=column, padx=6, sticky="nsew")
+            group.grid(row=1, column=column, padx=6, sticky="nsew")
             measurements.columnconfigure(column, weight=1, uniform="measurements")
             for index in range(3):
                 self.add_slider(
                     group,
                     "%s_%d" % (name, index),
                     "L%d" % (index + 1),
-                    minimum,
-                    maximum,
+                    0,
+                    35,
                 )
         states = ttk.LabelFrame(frame, text="État des voitures et bornes", padding=6)
         states.pack(fill=tk.X, pady=4)
@@ -442,6 +535,7 @@ class SimulationApp:
                 "Demande voiture Go-e",
                 0,
                 16,
+                value=16.0,
                 label_width=20,
             )
             if name == "b":
@@ -475,13 +569,13 @@ class SimulationApp:
             card = ttk.LabelFrame(row, text=label, padding=6)
             card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=6)
             self.goe_widgets[name] = GoECoreWidget(card, label)
-            self.goe_widgets[name].pack()
+            self.goe_widgets[name].pack(anchor=tk.E)
             self.wallbox_details[name] = tk.StringVar()
             ttk.Label(
                 card,
                 textvariable=self.wallbox_details[name],
                 justify=tk.LEFT,
-                font=("Consolas", 8),
+                font=("Consolas", 10),
             ).pack(anchor=tk.W, pady=(2, 0))
         ttk.Label(
             wallboxes,
@@ -510,7 +604,7 @@ class SimulationApp:
 
     def refresh_nano_data(self):
         if self.data_busy:
-            self.root.after(2000, self.refresh_nano_data)
+            self.root.after(1000, self.refresh_nano_data)
             return
         self.data_busy = True
 
@@ -552,7 +646,11 @@ class SimulationApp:
             self.nano_currents = {"a": None, "b": None}
             self.nano_api = {"a": None, "b": None}
         self.update_preview()
-        self.root.after(2000, self.refresh_nano_data)
+        self.root.after(1000, self.refresh_nano_data)
+
+    def common_vector(self):
+        value = round(float(self.fields["intro_common"].get()) * 2) / 2
+        return [value, value, value]
 
     def vector(self, name):
         return [round(float(self.fields["%s_%d" % (name, index)].get()) * 2) / 2 for index in range(3)]
@@ -580,7 +678,7 @@ class SimulationApp:
 
     def payload(self):
         payload = {
-            "intro": self.vector("intro"),
+            "intro": self.common_vector(),
             "appt_a": self.vector("appt_a"),
             "appt_b": self.aggregated_appt_b(),
             "car": {
@@ -624,14 +722,16 @@ class SimulationApp:
             current = delivered_current(setpoint, requested, connected, paused)
             current_value = 0.0 if current is None else current
             power = current_value * (3 if phases == 3 else 1) * 0.230
+            raw_setpoint = self.nano_setpoints.get(name)
+            setpoint_off = not isinstance(raw_setpoint, dict) or bool(raw_setpoint.get("off"))
             self.goe_widgets[name].mettre_a_jour(
                 connected,
-                paused or (current is not None and current <= 0.2),
+                paused,
                 phases,
                 current,
                 power,
+                off=setpoint_off,
             )
-            raw_setpoint = self.nano_setpoints.get(name)
             if isinstance(raw_setpoint, dict) and raw_setpoint.get("off"):
                 setpoint_text = "Off"
             else:
@@ -646,7 +746,7 @@ class SimulationApp:
                     actual_text = "indisponible"
             api = self.nano_api.get(name)
             if not api or not api.get("valid"):
-                api_text = "indisponible"
+                api_text = "simulation · API réelle ignorée" if self.nano_mode == "SIMULATION" else "indisponible"
             else:
                 allowed = api.get("allowed_current")
                 requested_api = api.get("requested_current")

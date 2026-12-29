@@ -54,6 +54,7 @@ else:
 
 UNIT_ID = 1
 BOUCLE_S = 2.0
+SIMULATION_BOUCLE_S = 1.0
 TIMEOUT_MODBUS_S = 1.0
 TIMEOUT_HTTP_S = 1.5
 API_POLL_S = 10.0
@@ -1000,7 +1001,8 @@ def main():
             elapsed = time.monotonic() - now
             if elapsed > BOUCLE_S:
                 logging.warning("Cycle de contrôle long : %.2f s pour un budget de %.1f s", elapsed, BOUCLE_S)
-            delay = BOUCLE_S - elapsed
+            cycle_delay = SIMULATION_BOUCLE_S if mode_label == "SIMULATION" else BOUCLE_S
+            delay = cycle_delay - elapsed
             time.sleep(delay if delay > 0.05 else 0.05)
     except KeyboardInterrupt:
         logging.info("Arrêt demandé")

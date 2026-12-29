@@ -189,6 +189,52 @@ class SimulationPackTests(unittest.TestCase):
         registration = source.index("self.client.register()")
         self.assertLess(automatic_start, registration)
 
+    def test_gui_visual_and_controls_are_updated(self):
+        path = os.path.join(os.path.dirname(__file__), "simulation_client.py")
+        with open(path, encoding="utf-8") as handle:
+            source = handle.read()
+        self.assertIn("import base64", source)
+        self.assertIn('text="Communs"', source)
+        self.assertIn('"intro_common"', source)
+        self.assertIn('"PAC + PV + Batterie (pour pompe à chaleur)"', source)
+        self.assertNotIn('("intro", "Introduction générale"', source)
+        self.assertIn("value=16.0", source)
+        self.assertIn('root.attributes("-fullscreen", True)', source)
+        self.assertIn("root.after(1000, self.heartbeat_loop)", source)
+
+    def test_gui_led_states_match_dashboard_behavior(self):
+        path = os.path.join(os.path.dirname(__file__), "simulation_client.py")
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), filename=path)
+        functions = [
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name in {"goe_blend", "goe_led_colors"}
+        ]
+        namespace = {"GOE_LED_COUNT": 24}
+        exec(compile(ast.Module(body=functions, type_ignores=[]), path, "exec"), namespace)
+        colors_for = namespace["goe_led_colors"]
+        wall = {
+            "setpoint": {"phases": 3, "amp": 16, "off": True},
+            "actual": {337: 1, 332: 3},
+            "health": {"state": "HEALTHY"},
+            "currents": [0.0, 0.0, 0.0],
+            "current_valid": True,
+            "car_present": True,
+            "car_state": 2,
+        }
+        off_colors = colors_for(wall, 1000)
+        self.assertNotEqual(off_colors[0], "#2b303a")
+        self.assertEqual(off_colors[6], "#2b303a")
+        wall["setpoint"]["off"] = False
+        wall["actual"][337] = 2
+        neutral_colors = colors_for(wall, 1000)
+        self.assertEqual(neutral_colors[:6], ["#33b5ff"] * 6)
+        wall["currents"] = [16.0, 16.0, 16.0]
+        charging_colors = colors_for(wall, 1000)
+        self.assertEqual(charging_colors[7], "#33b5ff")
+        self.assertEqual(charging_colors[15], "#33b5ff")
+        self.assertEqual(charging_colors[23], "#33b5ff")
+
     def test_controller_snapshot_exposes_payload_and_expires_after_grace(self):
         access = self.unlock()
         token = self.registration_token(self.manager.create_pack(access, now=100))

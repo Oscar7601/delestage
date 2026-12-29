@@ -106,6 +106,11 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("value,35,25,32,5", text)
         self.assertIn("function introScaleMin", text)
         self.assertIn("resize:vertical", text)
+        self.assertIn("height:18em", text)
+        self.assertIn("function renderLogs", text)
+        self.assertIn("output.scrollTop=output.scrollHeight", text)
+        self.assertIn("data-photo-request", text)
+        self.assertNotIn("||w.car_state===2", text)
         self.assertIn("max-height:85vh", text)
         for element_id in ("r2s_temps", "health_grid", "tags_manage", "tags_history", "tag_history_filter", "tag_history_date", "tag_history_sort", "control_unavailable", "control_details"):
             self.assertIn(f'id="{element_id}"', text)
