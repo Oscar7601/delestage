@@ -136,6 +136,8 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("updateTagSaveState()", text)
         self.assertIn("rows||'<tr><td colspan=\"4\">Aucun tag enregistré.</td></tr>'", text)
         self.assertIn('class="gauge-fill"', text)
+        self.assertIn("gaugeValueColor", text)
+        self.assertIn("ratio>=0.8", text)
         self.assertIn("renderGauges({});renderWallboxPhotos({});renderHealth({});", text)
         self.assertIn("[{name:'A'},{name:'B'}]", text)
         self.assertIn('/api/goe-core.png', text)

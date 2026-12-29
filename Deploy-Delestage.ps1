@@ -6,7 +6,8 @@ param(
     [string]$Repository = "Oscar7601/delestage",
     [string]$SourceRef = "vibe/v4-demandes-voiture-fea392",
     [string[]]$RestartServices = @(),
-    [switch]$BackupOnly
+    [switch]$BackupOnly,
+    [switch]$SkipTagsConfiguration
 )
 
 $ErrorActionPreference = "Stop"
@@ -60,7 +61,7 @@ New-Item -ItemType Directory -Path $backupFiles -Force | Out-Null
 New-Item -ItemType Directory -Path $stageTarget -Force | Out-Null
 
 Write-Host "1/6 Sauvegarde distante de /opt/delestage et /dev/shm..."
-Invoke-Checked -FilePath "ssh" -Arguments @("${NanoUser}@${NanoHost}", "cd / && tar -czf $remoteBackup --exclude='dev/shm/trace*' --exclude='dev/shm/etat_temps_reel.json' --exclude='dev/shm/delestage_simulation_session.json' opt/delestage dev/shm")
+Invoke-Checked -FilePath "ssh" -Arguments @("${NanoUser}@${NanoHost}", "cd / && tar -czf $remoteBackup --exclude='dev/shm/trace*' --exclude='dev/shm/etat_temps_reel.json' --exclude='dev/shm/delestage_simulation_session.json' opt/delestage dev/shm etc/systemd/system/dashboard.service etc/systemd/system/dashboard.service.d")
 Invoke-Checked -FilePath "scp" -Arguments @("${NanoUser}@${NanoHost}:$remoteBackup", $localBackup)
 & ssh "${NanoUser}@${NanoHost}" "rm -f $remoteBackup"
 
@@ -111,10 +112,17 @@ Invoke-Checked -FilePath "ssh" -Arguments @("${NanoUser}@${NanoHost}", "cd /opt/
 $remoteCheck = 'cd /opt/delestage && python3 -m py_compile delestage_bonvillars.py dashboard_web.py simu_bonvillars.py delestage_core.py tag_store.py pam_auth.py simulation_pack.py simulation_client.py; rc=$?; rm -rf __pycache__; exit $rc'
 Invoke-Checked -FilePath "ssh" -Arguments @("${NanoUser}@${NanoHost}", $remoteCheck)
 
-Write-Host "6/6 Déploiement terminé. Aucun service n'a été redémarré."
+if (-not $SkipTagsConfiguration) {
+    $tagsConf = "[Service]`nReadWritePaths=/opt/delestage`n"
+    $tagsConfB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($tagsConf))
+    $remoteConfigure = "echo $tagsConfB64 | base64 -d > /tmp/delestage-zz-tags.conf && sudo install -D -m 644 /tmp/delestage-zz-tags.conf /etc/systemd/system/dashboard.service.d/zz-tags.conf && sudo systemctl daemon-reload && rm -f /tmp/delestage-zz-tags.conf"
+    Write-Host "6/6 Autorisation d'écriture des tags NFC..."
+    Invoke-Checked -FilePath "ssh" -Arguments @("-t", "${NanoUser}@${NanoHost}", $remoteConfigure)
+}
+Write-Host "Déploiement terminé. Aucun service n'a été redémarré."
 if ($RestartServices.Count -gt 0) {
     $serviceList = $RestartServices -join " "
-    Invoke-Checked -FilePath "ssh" -Arguments @("${NanoUser}@${NanoHost}", "sudo systemctl restart $serviceList")
+    Invoke-Checked -FilePath "ssh" -Arguments @("-t", "${NanoUser}@${NanoHost}", "sudo systemctl restart $serviceList")
     Write-Host "Services redémarrés : $serviceList"
 }
 Write-Host "Vérification conseillée : ssh ${NanoUser}@${NanoHost} 'cd /opt/delestage && ls -l'"

@@ -266,6 +266,16 @@ function renderWallboxPhotos(d){
   card.querySelector('[data-photo-api]').textContent=`API : ${apiText}`;
  }
 }
+function gaugeValueColor(value,target){
+ if(value===null||value===undefined||value==='')return '#e2e8f0';
+ const numeric=Number(value);
+ const targetNumber=Number(target);
+ if(!Number.isFinite(numeric)||!Number.isFinite(targetNumber)||targetNumber<=0)return '#e2e8f0';
+ const ratio=numeric/targetNumber;
+ if(ratio>=1)return '#f87171';
+ if(ratio>=0.8-1e-9)return '#fbbf24';
+ return '#e2e8f0';
+}
 function gaugeRow(name,label,value,max,target,limit,step,min=0){
  const numeric=value===null||value===undefined||value===''?null:Number(value);
  const valid=numeric!==null&&Number.isFinite(numeric);
@@ -283,7 +293,7 @@ function gaugeRow(name,label,value,max,target,limit,step,min=0){
  const display=valid?`${numeric.toFixed(1)} A`:'-- A';
  const targetPosition=(target-scaleMin)/range*100;
  const limitPosition=(limit-scaleMin)/range*100;
- return `<div class="gauge-row" data-gauge="${name}"><span class="gauge-label">${label}</span><div class="gauge-main"><div class="gauge-track" title="Cible ${target} A · limite ${limit} A"><div class="gauge-fill" style="left:${fillLeft.toFixed(4)}%;width:${fillWidth.toFixed(4)}%"></div><span class="gauge-target" style="left:${targetPosition.toFixed(4)}%" title="Cible ${target} A"></span><span class="gauge-limit" style="left:${limitPosition.toFixed(4)}%" title="Limite ${limit} A"></span></div><div class="gauge-ticks">${tickHtml}</div></div><span class="gauge-value">${display}</span></div>`;
+ return `<div class="gauge-row" data-gauge="${name}"><span class="gauge-label">${label}</span><div class="gauge-main"><div class="gauge-track" title="Cible ${target} A · limite ${limit} A"><div class="gauge-fill" style="left:${fillLeft.toFixed(4)}%;width:${fillWidth.toFixed(4)}%"></div><span class="gauge-target" style="left:${targetPosition.toFixed(4)}%" title="Cible ${target} A"></span><span class="gauge-limit" style="left:${limitPosition.toFixed(4)}%" title="Limite ${limit} A"></span></div><div class="gauge-ticks">${tickHtml}</div></div><span class="gauge-value" style="color:${gaugeValueColor(value,target)}">${display}</span></div>`;
 }
 function introScaleMin(values){
  const currents=(values||[]).map(value=>value===null||value===undefined||value===''?null:Number(value)).filter(value=>value!==null&&Number.isFinite(value));

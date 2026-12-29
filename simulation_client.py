@@ -21,7 +21,7 @@ SIMULATION_TIME_STEP_S = 60.0
 
 GOE_IMAGE_WIDTH = 800
 GOE_IMAGE_HEIGHT = 1280
-GOE_PHOTO_SUBSAMPLE = 4
+GOE_PHOTO_SUBSAMPLE = 5
 GOE_RING_CENTER_X = 399.3186570662448
 GOE_RING_CENTER_Y = 868.5275352648889
 GOE_RING_RADIUS = 272.443792665552
@@ -221,7 +221,6 @@ class GoECoreWidget(ttk.Frame):
             bg=CARD,
             highlightthickness=0,
         )
-        self.canvas.pack()
         self.canvas.create_image(0, 0, image=self.photo, anchor=tk.NW)
         self.led_ids = []
         scale_x = self.photo.width() / GOE_IMAGE_WIDTH
@@ -248,14 +247,12 @@ class GoECoreWidget(ttk.Frame):
             bg=CARD,
             fg=MUTED,
         )
-        self.lbl_cooldown.pack(pady=(2, 0))
         self.cooldown_bar = ttk.Progressbar(
             self,
             orient="horizontal",
             mode="determinate",
             maximum=180,
         )
-        self.cooldown_bar.pack(fill=tk.X, pady=(0, 2))
         self.lbl_info = tk.Label(
             self,
             text="0.00 | 0.0 A/ph | 3P",
@@ -263,7 +260,10 @@ class GoECoreWidget(ttk.Frame):
             bg=CARD,
             fg=TEXT,
         )
+        self.canvas.pack()
         self.lbl_info.pack(pady=(2, 0))
+        self.lbl_cooldown.pack(pady=(2, 0))
+        self.cooldown_bar.pack(fill=tk.X, pady=(0, 2))
 
     def _appliquer_leds(self, couleurs):
         for index, couleur in enumerate(couleurs):
@@ -576,6 +576,16 @@ class SimulationApp:
         style.configure("TButton", background=CARD, foreground=TEXT, bordercolor=BORDER)
         style.configure("TCheckbutton", background=BG, foreground=TEXT)
         style.configure("TRadiobutton", background=BG, foreground=TEXT)
+        style.map(
+            "TCheckbutton",
+            background=[("active", "#24364d"), ("pressed", "#2b425f")],
+            foreground=[("active", TEXT), ("pressed", TEXT)],
+        )
+        style.map(
+            "TRadiobutton",
+            background=[("active", "#24364d"), ("pressed", "#2b425f")],
+            foreground=[("active", TEXT), ("pressed", TEXT)],
+        )
         style.configure(
             "TCombobox",
             fieldbackground=CARD,
