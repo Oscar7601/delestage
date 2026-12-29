@@ -166,6 +166,21 @@ class WallboxState:
             return phase_currents(self.setpoint, self.name)
         return [float(MAX_CHARGE_A)] * 3
 
+    def requested_currents(self):
+        if self.requested_current is None:
+            return None
+        try:
+            amp = float(self.requested_current)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(amp) or amp < 0:
+            return None
+        phases = self.requested_phase if self.requested_phase in (1, 3) else self.setpoint.phases
+        if phases not in (1, 3):
+            phases = 3
+        setpoint = Setpoint(phases=phases, amp=amp, off=False)
+        return [round(value, 2) for value in phase_currents(setpoint, self.name)]
+
     def as_dict(self, now=None):
         reference = time.monotonic() if now is None else now
         remaining = 0.0
@@ -198,6 +213,8 @@ class WallboxState:
             "phase_cooldown_total": PHASE_SWITCH_DELAY_S,
             "control_inhibited": self.control_inhibited,
             "requested_current": self.requested_current,
+            "requested_phase": self.requested_phase,
+            "requested_currents": self.requested_currents(),
             "simulated": self.simulated,
         }
 

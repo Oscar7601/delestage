@@ -101,14 +101,14 @@ def goe_led_colors(wall, now_ms):
     force = actual.get("337", actual.get(337))
     off = int(force) == 1 if force is not None else bool(setpoint.get("off"))
     charging = not off and connected and bool(wall.get("current_valid")) and max_current > 0.2
-    if not connected:
-        for index in range(6):
-            colors[index] = "#33b5ff"
-    elif off:
-        phase = (now_ms % 4000) / 1000.0
-        level = phase / 2.0 if phase < 2 else (4.0 - phase) / 2.0
+    if off:
+        phase = (now_ms % 2400) / 1000.0
+        level = phase / 1.2 if phase < 1.2 else (2.4 - phase) / 1.2
         for index in range(6):
             colors[index] = goe_blend(level)
+    elif not connected:
+        for index in range(6):
+            colors[index] = "#33b5ff"
     elif not charging:
         for index in range(6):
             colors[index] = "#33b5ff"
@@ -207,6 +207,110 @@ def wallbox_display(wall):
     }
 
 
+def phase_current_values(name, phases, amp, off=False):
+    if off:
+        return [0.0, 0.0, 0.0]
+    try:
+        amp = float(amp)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(amp) or amp < 0:
+        return None
+    try:
+        phases = int(phases)
+    except (TypeError, ValueError):
+        phases = 3
+    if phases == 1:
+        fixed = 2 if str(name).upper() == "A" else 3
+        return [amp if phase == fixed else 0.0 for phase in (1, 2, 3)]
+    return [amp, amp, amp]
+
+
+def wallbox_table_values(wall):
+    if not isinstance(wall, dict):
+        return None, None, None
+    setpoint = wall.get("setpoint")
+    name = wall.get("name", "A")
+    if isinstance(setpoint, dict):
+        limit = phase_current_values(
+            name,
+            setpoint.get("phases", 3),
+            setpoint.get("amp", 0),
+            bool(setpoint.get("off")),
+        )
+    else:
+        limit = None
+    measured = None
+    if wall.get("current_valid"):
+        try:
+            values = [float(value) for value in wall.get("currents", [])]
+            if len(values) == 3 and all(math.isfinite(value) and value >= 0 for value in values):
+                measured = values
+        except (TypeError, ValueError):
+            pass
+    requested = None
+    raw_requested = wall.get("requested_currents")
+    if isinstance(raw_requested, list) and len(raw_requested) == 3:
+        try:
+            values = [float(value) for value in raw_requested]
+            if all(math.isfinite(value) and value >= 0 for value in values):
+                requested = values
+        except (TypeError, ValueError):
+            pass
+    if requested is None and wall.get("requested_current") is not None:
+        phases = wall.get("requested_phase")
+        try:
+            phases = int(phases)
+        except (TypeError, ValueError):
+            phases = setpoint.get("phases", 3) if isinstance(setpoint, dict) else 3
+        if phases not in (1, 3):
+            phases = 3
+        requested = phase_current_values(name, phases, wall.get("requested_current"))
+    return limit, measured, requested
+
+
+class WallboxCurrentTable(ttk.Frame):
+    def __init__(self, parent):
+        super().__init__(parent, style="Card.TFrame")
+        self.value_labels = {"limit": [], "measured": [], "requested": []}
+        self.columnconfigure(0, minsize=110)
+        for column in range(1, 4):
+            self.columnconfigure(column, weight=1, uniform="wallbox-current")
+        self._cell(0, 0, "")
+        self._cell(0, 1, "Courants", columnspan=3, heading=True)
+        self._cell(1, 0, "")
+        for column, text in enumerate(("L1", "L2", "L3"), 1):
+            self._cell(1, column, text, heading=True)
+        for row, key, text in (
+            (2, "limit", "Limite automate"),
+            (3, "measured", "Mesuré"),
+            (4, "requested", "Demande VE"),
+        ):
+            self._cell(row, 0, text, anchor=tk.W)
+            for column in range(1, 4):
+                self.value_labels[key].append(self._cell(row, column, "--"))
+
+    def _cell(self, row, column, text, columnspan=1, heading=False, anchor=tk.CENTER):
+        label = tk.Label(
+            self,
+            text=text,
+            bg=CARD,
+            fg=MUTED if heading or not text else TEXT,
+            font=("Consolas", 9, "bold") if heading else ("Consolas", 9),
+            anchor=anchor,
+            padx=2,
+            pady=1,
+        )
+        label.grid(row=row, column=column, columnspan=columnspan, sticky="nsew")
+        return label
+
+    def update(self, wall):
+        for key, values in zip(("limit", "measured", "requested"), wallbox_table_values(wall)):
+            for column, label in enumerate(self.value_labels[key]):
+                text = "--" if values is None else "%.1f A" % values[column]
+                label.config(text=text)
+
+
 class GoECoreWidget(ttk.Frame):
     def __init__(self, parent, nom_borne):
         super().__init__(parent, style="Card.TFrame")
@@ -255,7 +359,7 @@ class GoECoreWidget(ttk.Frame):
         )
         self.lbl_info = tk.Label(
             self,
-            text="0.00 | 0.0 A/ph | 3P",
+            text="3P",
             font=("Consolas", 10, "bold"),
             bg=CARD,
             fg=TEXT,
@@ -313,26 +417,22 @@ class GoECoreWidget(ttk.Frame):
         self.lbl_cooldown.config(text=cooldown_text)
         phases = display["phases"]
         if not display["car_present"]:
-            info = "0.00 | 0.0 A/ph | %dP (En attente branchement VE)" % phases
+            info = "%dP (En attente branchement VE)" % phases
             info_color = "#fbbf24"
         elif display["off"]:
-            info = "0.00 | 0.0 A/ph | %dP (Off)" % phases
+            info = "%dP (Off)" % phases
             info_color = "#fbbf24"
         elif not display["current_valid"]:
             info = "Mesure NanoPi indisponible"
             info_color = MUTED
         elif display["car_state"] == 4:
-            info = "0.00 | 0.0 A/ph | %dP (Pause)" % phases
+            info = "%dP (Pause)" % phases
             info_color = "#fbbf24"
         elif display["max_current"] <= 0.2:
-            info = "0.00 | 0.0 A/ph | %dP (En attente)" % phases
+            info = "%dP (En attente)" % phases
             info_color = "#fbbf24"
         else:
-            info = "%.2f | %.1f A/ph | %dP" % (
-                display["power_kw"] or 0.0,
-                display["max_current"],
-                phases,
-            )
+            info = "%dP (En charge)" % phases
             info_color = ACCENT
         self._appliquer_info(info, info_color)
         self._appliquer_power(display["power_kw"] if display["current_valid"] else None)
@@ -535,6 +635,7 @@ class SimulationApp:
         self.error = tk.StringVar(value="")
         self.nfc_pending = False
         self.goe_widgets = {}
+        self.wallbox_tables = {}
         self.wallbox_details = {}
         self.client = SimulationClient(self)
         self.configure_style()
@@ -736,15 +837,19 @@ class SimulationApp:
             card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=6)
             content = ttk.Frame(card, style="Card.TFrame")
             content.pack(fill=tk.BOTH, expand=True)
+            info = ttk.Frame(content, style="Card.TFrame")
+            info.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, anchor=tk.NW, padx=(0, 6))
             self.wallbox_details[name] = tk.StringVar()
             ttk.Label(
-                content,
+                info,
                 textvariable=self.wallbox_details[name],
                 style="Card.TLabel",
                 justify=tk.LEFT,
                 font=("Consolas", 10),
-                wraplength=360,
-            ).pack(side=tk.LEFT, fill=tk.BOTH, expand=True, anchor=tk.NW, padx=(0, 6))
+                wraplength=280,
+            ).pack(anchor=tk.NW)
+            self.wallbox_tables[name] = WallboxCurrentTable(info)
+            self.wallbox_tables[name].pack(anchor=tk.NW, pady=(6, 0))
             self.goe_widgets[name] = GoECoreWidget(content, label)
             self.goe_widgets[name].pack(side=tk.RIGHT, anchor=tk.E, padx=(6, 0))
         ttk.Label(
@@ -889,28 +994,9 @@ class SimulationApp:
             % (" / ".join("%.1f" % value for value in appt_b), keba_delivered)
         )
         for name in ("a", "b"):
-            requested = self.requested_current(name)
             wall = self.nano_walls.get(name)
             self.goe_widgets[name].mettre_a_jour(wall)
-            raw_setpoint = wall.get("setpoint") if isinstance(wall, dict) else None
-            if not isinstance(raw_setpoint, dict):
-                setpoint_text = "indisponible"
-            elif raw_setpoint.get("off"):
-                setpoint_text = "Off"
-            else:
-                phases = raw_setpoint.get("phases", 3)
-                setpoint_text = "%sP / %s" % (
-                    phases,
-                    format_amp(raw_setpoint.get("amp"), " A/ph"),
-                )
-            actual = wall.get("currents") if isinstance(wall, dict) and wall.get("current_valid") else None
-            if actual is None:
-                actual_text = "indisponible"
-            else:
-                try:
-                    actual_text = "L1/L2/L3 = %s A" % " / ".join("%.1f" % float(value) for value in actual)
-                except (TypeError, ValueError):
-                    actual_text = "indisponible"
+            self.wallbox_tables[name].update(wall)
             api = wall.get("api") if isinstance(wall, dict) else self.nano_api.get(name)
             if not api or not api.get("valid"):
                 api_text = "simulation · API réelle ignorée" if self.nano_mode == "SIMULATION" else "indisponible"
@@ -922,10 +1008,7 @@ class SimulationApp:
                     "—" if requested_api is None else format_amp(requested_api, " A"),
                 )
             mode = " (%s)" % self.nano_mode if self.nano_mode else ""
-            self.wallbox_details[name].set(
-                "NanoPi%s : consigne %s\nDemande voiture (GUI) : %.1f A/ph\nDélivré NanoPi : %s\nAPI : %s"
-                % (mode, setpoint_text, requested, actual_text, api_text)
-            )
+            self.wallbox_details[name].set("NanoPi%s : API : %s" % (mode, api_text))
 
     def animate_preview(self):
         try:

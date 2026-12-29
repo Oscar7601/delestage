@@ -174,6 +174,18 @@ class SafetyTests(unittest.TestCase):
         self.assertGreaterEqual(allocation.setpoints["B"].amp, 6)
 
 
+class RequestedCurrentTests(unittest.TestCase):
+    def test_requested_current_is_mapped_to_the_vehicle_phase(self):
+        state = c.WallboxState("A", requested_current=16, requested_phase=1)
+        self.assertEqual(state.as_dict()["requested_currents"], [0.0, 16.0, 0.0])
+        state.name = "B"
+        self.assertEqual(state.as_dict()["requested_currents"], [0.0, 0.0, 16.0])
+        state.requested_phase = 3
+        self.assertEqual(state.as_dict()["requested_currents"], [16.0, 16.0, 16.0])
+        state.requested_current = None
+        self.assertIsNone(state.as_dict()["requested_currents"])
+
+
 class AutoconsumptionTests(unittest.TestCase):
     def test_unplug_exits_autoconsumption(self):
         state = healthy_state("A", car=1, mode=c.AUTOCONSOMMATION)

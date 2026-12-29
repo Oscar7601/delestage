@@ -249,6 +249,11 @@ class SimulationPackTests(unittest.TestCase):
         self.assertEqual(source.count('text="+1 minute"'), 1)
         self.assertIn('header = ttk.Frame(frame)', source)
         self.assertIn('self.cooldown_bar', source)
+        self.assertIn("class WallboxCurrentTable", source)
+        self.assertIn('"Limite automate"', source)
+        self.assertIn('"Mesuré"', source)
+        self.assertIn('"Demande VE"', source)
+        self.assertNotIn("Demande voiture (GUI)", source)
         self.assertIn('Cooldown triphasé', source)
         self.assertIn('def advance_time(self):', source)
         self.assertIn('"advance_time", {"seconds": int(SIMULATION_TIME_STEP_S)}', source)
@@ -262,6 +267,33 @@ class SimulationPackTests(unittest.TestCase):
         self.assertIn('root.state("zoomed")', source)
         self.assertNotIn("-fullscreen", source)
         self.assertIn("root.after(1000, self.heartbeat_loop)", source)
+
+    def test_gui_table_maps_single_phase_vehicle_request(self):
+        path = os.path.join(os.path.dirname(__file__), "simulation_client.py")
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), filename=path)
+        functions = [
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name in {"phase_current_values", "wallbox_table_values"}
+        ]
+        namespace = {"math": math}
+        exec(compile(ast.Module(body=functions, type_ignores=[]), path, "exec"), namespace)
+        wall = {
+            "name": "A",
+            "setpoint": {"phases": 1, "amp": 6, "off": False},
+            "current_valid": True,
+            "currents": [0.0, 6.0, 0.0],
+            "requested_current": 16,
+            "requested_phase": 1,
+        }
+        limit, measured, requested = namespace["wallbox_table_values"](wall)
+        self.assertEqual(limit, [0.0, 6.0, 0.0])
+        self.assertEqual(measured, [0.0, 6.0, 0.0])
+        self.assertEqual(requested, [0.0, 16.0, 0.0])
+        wall["name"] = "B"
+        self.assertEqual(namespace["wallbox_table_values"](wall)[2], [0.0, 0.0, 16.0])
+        wall["requested_phase"] = 3
+        self.assertEqual(namespace["wallbox_table_values"](wall)[2], [16.0, 16.0, 16.0])
 
     def test_gui_led_states_match_dashboard_behavior(self):
         path = os.path.join(os.path.dirname(__file__), "simulation_client.py")
@@ -286,6 +318,14 @@ class SimulationPackTests(unittest.TestCase):
         off_colors = colors_for(wall, 1000)
         self.assertNotEqual(off_colors[0], "#2b303a")
         self.assertEqual(off_colors[6], "#2b303a")
+        self.assertEqual(colors_for(wall, 0)[0], "#2b303a")
+        self.assertEqual(colors_for(wall, 1200)[0], "#33b5ff")
+        wall["car_present"] = False
+        wall["car_state"] = 1
+        off_without_car = colors_for(wall, 1000)
+        self.assertNotEqual(off_without_car[0], "#33b5ff")
+        wall["car_present"] = True
+        wall["car_state"] = 2
         wall["setpoint"]["off"] = False
         wall["actual"][337] = 2
         neutral_colors = colors_for(wall, 1000)
@@ -359,7 +399,7 @@ class SimulationPackTests(unittest.TestCase):
         }
         fake = FakeWidget()
         namespace["mettre_a_jour"](fake, wall)
-        self.assertEqual(fake.info[0], "1.38 | 6.0 A/ph | 1P")
+        self.assertEqual(fake.info[0], "1P (En charge)")
         self.assertEqual(fake.power, 1.38)
         self.assertEqual(sum(color != "#2b303a" for color in fake.colors), 3)
         self.assertEqual(fake.cooldown_bar.value, 90.0)
@@ -369,13 +409,13 @@ class SimulationPackTests(unittest.TestCase):
         wall["power_kw"] = 4.14
         wall["phase_cooldown_remaining"] = 0.0
         namespace["mettre_a_jour"](fake, wall)
-        self.assertEqual(fake.info[0], "4.14 | 6.0 A/ph | 3P")
+        self.assertEqual(fake.info[0], "3P (En charge)")
         self.assertEqual(sum(color != "#2b303a" for color in fake.colors), 9)
         self.assertEqual(fake.lbl_cooldown.options["text"], "Triphasé disponible")
         wall["car_present"] = False
         wall["car_state"] = 1
-        wall["setpoint"]["off"] = True
-        wall["actual"][337] = 1
+        wall["setpoint"]["off"] = False
+        wall["actual"][337] = 2
         wall["currents"] = [0.0, 0.0, 0.0]
         wall["power_kw"] = 0.0
         namespace["mettre_a_jour"](fake, wall)
