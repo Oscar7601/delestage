@@ -620,6 +620,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(dashboard["cycle_duration_s"], 2.5)
         self.assertTrue(dashboard["cycle_late"])
         self.assertEqual(dashboard["available_phases"], [48.0, 48.0, 48.0])
+        self.assertFalse(dashboard["envelope_unavailable"])
         self.assertEqual(states["A"].as_dict(10.0)["power_kw"], 0.0)
         states["A"].currents = [6.0, 0.0, 0.0]
         self.assertEqual(states["A"].as_dict(10.0)["power_kw"], 1.38)
@@ -645,9 +646,12 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(row["health_se"], app.SIMULATION_HEALTH)
         self.assertEqual(row["health_a"], app.SIMULATION_HEALTH)
         invalid = c.Measurements([0, 0, 0], [0, 0, 0], [0, 0, 0], False, False)
+        allocation.free_intro = [80.0, 80.0, 80.0]
         dashboard = app.dashboard_state(states, invalid, allocation, False, False, 10.0, "ACTIF")
         self.assertIsNone(dashboard["intro_l1"])
         self.assertEqual(dashboard["appt_a"], [None, None, None])
+        self.assertIsNone(dashboard["available_phases"])
+        self.assertTrue(dashboard["envelope_unavailable"])
 
     def test_main_confirms_simulation_only_after_off_verification(self):
         class FakeSession:
