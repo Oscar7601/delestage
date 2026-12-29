@@ -73,6 +73,12 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("showTab('logs'", text)
         self.assertNotIn("Déverrouiller", text)
         self.assertIn("downloadSimulationPackAfterAuth", text)
+        self.assertIn('rel="icon"', text)
+        self.assertIn("data:image/svg+xml", text)
+        self.assertIn("prefillNfcScan", text)
+        self.assertIn("last_scan_serial", text)
+        self.assertIn("tag_scan_note", text)
+        self.assertIn("NOT_VERIFIED", text)
         self.assertIn("wallboxStatus", text)
         for status in ("Hors-ligne", "Off", "En attente", "En charge (Normal)", "En charge (Autoconsommation)"):
             self.assertIn(status, text)

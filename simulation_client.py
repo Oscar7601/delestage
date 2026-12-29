@@ -55,9 +55,11 @@ def aggregate_appt_b(base, keba_enabled, keba_requested):
     return [round((float(value) + extra) * 2) / 2 for value in base]
 
 
-def aggregate_intro(base, keba_enabled, keba_requested):
-    extra = float(keba_requested) if keba_enabled else 0.0
-    return [round((float(value) + extra) * 2) / 2 for value in base]
+def aggregate_intro(common, appt_a, appt_b):
+    return [
+        round((float(common[index]) + float(appt_a[index]) + float(appt_b[index])) * 2) / 2
+        for index in range(3)
+    ]
 
 
 def format_amp(value, suffix=" A/ph"):
@@ -553,7 +555,7 @@ class SimulationApp:
         )
         ttk.Label(
             commun,
-            text="Valeur commune + Keba si actif, envoyée sur L1/L2/L3.",
+            text="Communs + charges des appartements envoyés sur L1/L2/L3 ; la Keba est incluse une seule fois dans Appt B.",
             foreground=MUTED,
             wraplength=360,
         ).pack(anchor=tk.W, pady=(4, 0))
@@ -741,14 +743,13 @@ class SimulationApp:
         )
 
     def payload(self):
+        common = self.common_vector()
+        appt_a = self.vector("appt_a")
+        appt_b = self.aggregated_appt_b()
         payload = {
-            "intro": aggregate_intro(
-                self.common_vector(),
-                bool(self.keba_active.get()),
-                float(self.fields["request_keba_b"].get()),
-            ),
-            "appt_a": self.vector("appt_a"),
-            "appt_b": self.aggregated_appt_b(),
+            "intro": aggregate_intro(common, appt_a, appt_b),
+            "appt_a": appt_a,
+            "appt_b": appt_b,
             "car": {
                 "A": CAR_STATES[self.fields["car_a"].get()],
                 "B": CAR_STATES[self.fields["car_b"].get()],

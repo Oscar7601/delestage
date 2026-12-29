@@ -63,6 +63,13 @@ SIMULATION_BOUCLE_S = 1.0
 TIMEOUT_MODBUS_S = 1.0
 TIMEOUT_HTTP_S = 1.5
 API_POLL_S = 10.0
+WALLBOX_IDLE_CAR_POLL_S = 10.0
+WALLBOX_IDLE_FULL_POLL_S = 60.0
+WALLBOX_IDLE_HEALTH_STALE_S = 20.0
+WALLBOX_ACTIVE_HEALTH_STALE_S = 6.0
+NFC_POLL_S = 5.0
+NFC_HTTP_POLL_S = 30.0
+NFC_PENDING_WINDOW_S = 60.0
 REG_CTRL_SENSORS = 1010
 REG_GOE_CAR_STATE = 100
 REG_GOE_AMP_L1 = 114
@@ -71,6 +78,7 @@ REG_GOE_AMP_SET = 299
 REG_GOE_AMP_EEPROM = 300
 REG_GOE_PHASE_MODE = 332
 REG_GOE_FORCE_STATE = 337
+VOLATILE_WRITE_REGISTERS = {REG_GOE_AMP_SET, REG_GOE_PHASE_MODE, REG_GOE_FORCE_STATE}
 REG_SE_METER_I_L1 = 40191
 FORCE_OFF = 1
 FORCE_ON = 2
@@ -143,6 +151,8 @@ def lire_input(client, address, count=1):
 
 
 def ecrire_registre(client, address, value):
+    if address not in VOLATILE_WRITE_REGISTERS:
+        raise ValueError("écriture Modbus non volatile interdite @%s" % address)
     response = client.write_registers(address, [int(value)], slave=UNIT_ID)
     if response.isError():
         raise IOError("erreur écriture @%s=%s" % (address, value))
@@ -271,7 +281,16 @@ def read_controller(client, health, now):
         return [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], False
 
 
-def read_wallbox(client, state, now):
+def wallbox_needs_full_read(state, now):
+    return (
+        state.last_full_read is None
+        or state.car_present
+        or state.mode != NORMAL
+        or now - state.last_full_read >= WALLBOX_IDLE_FULL_POLL_S
+    )
+
+
+def read_wallbox(client, state, now, full=True):
     was_simulated = state.simulated
     state.simulated = False
     state.requested_current = None
@@ -279,9 +298,22 @@ def read_wallbox(client, state, now):
     if was_simulated:
         clear_phase_cooldown(state)
         state.phase_forbidden_signature = None
+        state.last_full_read = None
+        state.last_car_read = None
+        state.last_nfc_poll = None
+        state.last_nfc_http_poll = None
+        state.pending_auto_tag = None
+        state.pending_auto_since = None
     was_healthy = state.health.state(now) == HEALTHY
     try:
-        car_state = lire_input(client, REG_GOE_CAR_STATE, count=1)[0]
+        car_state = int(lire_input(client, REG_GOE_CAR_STATE, count=1)[0])
+        state.car_state = car_state
+        state.last_car_read = now
+        state.actual["car_state"] = car_state
+        if not full:
+            state.current_valid = False
+            state.health.read_ok(now)
+            return True
         raw_currents = lire_input(client, REG_GOE_AMP_L1, count=6)
         currents = [
             to_uint32(raw_currents[0], raw_currents[1]) / 10.0,
@@ -291,21 +323,23 @@ def read_wallbox(client, state, now):
         currents = finite_vector(currents)
         holding = {
             REG_GOE_AMP_SET: lire_holding(client, REG_GOE_AMP_SET, count=1)[0],
-            REG_GOE_AMP_EEPROM: lire_holding(client, REG_GOE_AMP_EEPROM, count=1)[0],
             REG_GOE_PHASE_MODE: lire_holding(client, REG_GOE_PHASE_MODE, count=1)[0],
             REG_GOE_FORCE_STATE: lire_holding(client, REG_GOE_FORCE_STATE, count=1)[0],
         }
-        rfid_registers = lire_input(client, REG_GOE_RFID_CARD, count=5)
-        rfid = b"".join(struct.pack(">H", value) for value in rfid_registers).hex()
-        if state.current_valid:
-            state.last_currents = list(state.currents)
-            state.last_currents_valid = True
+        rfid = state.actual.get("rfid")
+        lrr = state.actual.get("lrr")
+        state.last_currents = list(state.currents)
+        state.last_currents_valid = True
         state.currents = currents
         state.current_valid = True
-        state.car_state = int(car_state)
         state.actual = dict(holding)
-        state.actual["rfid"] = rfid
+        if rfid is not None:
+            state.actual["rfid"] = rfid
+        if lrr is not None:
+            state.actual["lrr"] = lrr
+        state.actual.pop(REG_GOE_AMP_EEPROM, None)
         state.health.read_ok(now)
+        state.last_full_read = now
         if not state.initialized:
             state.setpoint = setpoint_from_actual(state.actual)
             state.initialized = True
@@ -319,6 +353,15 @@ def read_wallbox(client, state, now):
         state.health.read_error(exc)
         client.close()
         logging.warning("Borne %s illisible : %s", state.name, exc)
+        return False
+
+
+def read_nfc(client, state):
+    try:
+        registers = lire_input(client, REG_GOE_RFID_CARD, count=5)
+        state.actual["rfid"] = b"".join(struct.pack(">H", value) for value in registers).hex()
+        return True
+    except Exception:
         return False
 
 
@@ -385,8 +428,70 @@ def update_api_status(state, ip):
         state.api = {"valid": False, "error": data.get("error", "API indisponible")}
 
 
-def process_nfc(state, ip, tag_store, now, wall_now=None):
-    http_ok, lrr = http_lrr(ip)
+def activate_autoconsumption(state, rfid):
+    if state.mode != AUTOCONSOMMATION:
+        state.mode = AUTOCONSOMMATION
+        state.resync = True
+        logging.info("Autoconsommation activée sur borne %s par tag %s", state.name, rfid)
+
+
+def handle_nfc_scan(state, rfid, tag_store, wall_now):
+    serial = str(rfid).lower()
+    if not serial or set(serial) == {"0"}:
+        return
+    when = time.time() if wall_now is None else wall_now
+    item = tag_store.find(serial)
+    state.last_scan_serial = serial
+    state.last_scan_at = when
+    state.last_scan_known = item is not None
+    if item is None:
+        state.pending_auto_tag = None
+        state.pending_auto_since = None
+        logging.info("Tag NFC non enregistré ignoré sur borne %s", state.name)
+        return
+    state.last_tag = serial
+    state.last_tag_scan = when
+    tag_store.touch(serial, when, wallbox=state.name)
+    if not state.car_present:
+        state.pending_auto_tag = serial
+        state.pending_auto_since = when
+        logging.info("Tag %s sur borne %s : autoconsommation différée de 60 s", serial, state.name)
+        return
+    state.pending_auto_tag = None
+    state.pending_auto_since = None
+    activate_autoconsumption(state, serial)
+
+
+def activate_pending_nfc(state, tag_store, wall_now):
+    serial = state.pending_auto_tag
+    since = state.pending_auto_since
+    if serial is None:
+        return False
+    if since is None or wall_now - since > NFC_PENDING_WINDOW_S:
+        state.pending_auto_tag = None
+        state.pending_auto_since = None
+        return False
+    if not state.car_present:
+        return False
+    if tag_store.find(serial) is None:
+        state.pending_auto_tag = None
+        state.pending_auto_since = None
+        return False
+    state.pending_auto_tag = None
+    state.pending_auto_since = None
+    state.last_tag = serial
+    state.last_tag_scan = since
+    activate_autoconsumption(state, serial)
+    return True
+
+
+def process_nfc(state, ip, tag_store, now, wall_now=None, http_poll=True):
+    when = time.time() if wall_now is None else wall_now
+    activate_pending_nfc(state, tag_store, when)
+    if http_poll:
+        http_ok, lrr = http_lrr(ip)
+    else:
+        http_ok, lrr = False, None
     if http_ok:
         state.actual["lrr"] = lrr
     rfid = state.actual.get("rfid")
@@ -400,26 +505,34 @@ def process_nfc(state, ip, tag_store, now, wall_now=None):
     lrr_event = (
         previous_lrr is not None and lrr is not None and previous_lrr != lrr
     )
-    rfid_event = bool(rfid and previous_rfid and rfid != previous_rfid)
+    rfid_event = bool(rfid and rfid != previous_rfid and set(rfid) != {"0"})
     state.last_rfid = rfid
     if http_ok:
         state.last_lrr = lrr
     if not (lrr_event or rfid_event) or not rfid or set(rfid) == {"0"}:
         return
-    item = tag_store.find(rfid)
-    if item is None:
-        logging.info("Tag NFC non enregistré ignoré sur borne %s", state.name)
-        return
-    state.last_tag = rfid
-    state.last_tag_scan = time.time() if wall_now is None else wall_now
-    tag_store.touch(rfid, state.last_tag_scan, wallbox=state.name)
-    if not state.car_present:
-        logging.info("Tag %s sur borne %s ignoré : aucune voiture connectée", rfid, state.name)
-        return
-    if state.mode != AUTOCONSOMMATION:
-        state.mode = AUTOCONSOMMATION
-        state.resync = True
-        logging.info("Autoconsommation activée sur borne %s par tag %s", state.name, rfid)
+    handle_nfc_scan(state, rfid, tag_store, when)
+
+
+def poll_nfc(states, clients, tag_store, now, wall_now):
+    for name, ip in (("A", IP_WALLBOX_A), ("B", IP_WALLBOX_B)):
+        state = states[name]
+        if state.simulated or state.control_inhibited or not state.initialized:
+            continue
+        if state.last_nfc_poll is not None and wall_now - state.last_nfc_poll < NFC_POLL_S:
+            continue
+        state.last_nfc_poll = wall_now
+        http_due = (
+            state.last_nfc_http_poll is None
+            or wall_now - state.last_nfc_http_poll >= NFC_HTTP_POLL_S
+        )
+        if http_due:
+            state.last_nfc_http_poll = wall_now
+        try:
+            read_nfc(clients[name], state)
+            process_nfc(state, ip, tag_store, now, wall_now, http_poll=http_due)
+        except Exception as exc:
+            logging.warning("Traitement NFC borne %s impossible : %s", name, exc)
 
 
 def update_phase_readiness(state, now):
@@ -511,19 +624,26 @@ def send_setpoint(client, state, target, now, resync=False, force=False):
                 raise IOError("relecture FORCE_STATE incorrecte")
         else:
             desired_phase = 2 if target.phases == 3 else 1
+            written = []
             if resync or state.last_written is None or state.last_written[0] != target.phases or actual.get(REG_GOE_PHASE_MODE) != desired_phase:
                 ecrire_registre(client, REG_GOE_PHASE_MODE, desired_phase)
+                written.append(REG_GOE_PHASE_MODE)
             if resync or state.last_written is None or state.last_written[1] != target.amp or actual.get(REG_GOE_AMP_SET) != target.amp:
                 ecrire_registre(client, REG_GOE_AMP_SET, target.amp)
+                written.append(REG_GOE_AMP_SET)
             if resync or state.last_written is None or actual.get(REG_GOE_FORCE_STATE) != FORCE_ON:
                 ecrire_registre(client, REG_GOE_FORCE_STATE, FORCE_ON)
+                written.append(REG_GOE_FORCE_STATE)
             readback = {
-                REG_GOE_PHASE_MODE: lire_holding(client, REG_GOE_PHASE_MODE, count=1)[0],
-                REG_GOE_AMP_SET: lire_holding(client, REG_GOE_AMP_SET, count=1)[0],
-                REG_GOE_FORCE_STATE: lire_holding(client, REG_GOE_FORCE_STATE, count=1)[0],
+                address: lire_holding(client, address, count=1)[0]
+                for address in written
             }
             expected = (desired_phase, target.amp, FORCE_ON)
-            observed = (readback[REG_GOE_PHASE_MODE], readback[REG_GOE_AMP_SET], readback[REG_GOE_FORCE_STATE])
+            observed = (
+                readback.get(REG_GOE_PHASE_MODE, actual.get(REG_GOE_PHASE_MODE)),
+                readback.get(REG_GOE_AMP_SET, actual.get(REG_GOE_AMP_SET)),
+                readback.get(REG_GOE_FORCE_STATE, actual.get(REG_GOE_FORCE_STATE)),
+            )
             if observed != expected:
                 raise IOError("relecture consigne incorrecte : %s" % (observed,))
         state.actual.update(readback)
@@ -660,32 +780,27 @@ def prepare_simulation_states(states, payload, now):
 
 
 def process_simulation_nfc(state, payload, tag_store, wall_now):
-    if not isinstance(payload, dict) or "nfc" not in payload:
-        state.last_rfid = None
+    if not isinstance(payload, dict):
+        return
+    activate_pending_nfc(state, tag_store, wall_now)
+    if "nfc" not in payload:
         return
     event = payload["nfc"]
     if not isinstance(event, dict) or event.get("wallbox") != state.name:
         return
     serial = event.get("serial")
-    if not isinstance(serial, str) or serial == state.last_rfid:
+    if not isinstance(serial, str):
+        return
+    serial = serial.lower()
+    if serial == state.last_rfid:
         return
     state.last_rfid = serial
-    item = tag_store.find(serial)
-    if item is None or not state.car_present:
-        return
-    state.last_tag = serial
-    state.last_tag_scan = wall_now
-    tag_store.touch(serial, wall_now, wallbox=state.name)
-    if state.mode != AUTOCONSOMMATION:
-        state.mode = AUTOCONSOMMATION
-        state.resync = True
-        logging.info("Autoconsommation simulée activée sur borne %s par tag %s", state.name, serial)
+    handle_nfc_scan(state, serial, tag_store, wall_now)
 
 
 def simulated_actual(setpoint, car_state):
     return {
         REG_GOE_AMP_SET: 0 if setpoint.off else setpoint.amp,
-        REG_GOE_AMP_EEPROM: 0 if setpoint.off else setpoint.amp,
         REG_GOE_PHASE_MODE: setpoint.phases,
         REG_GOE_FORCE_STATE: FORCE_OFF if setpoint.off else FORCE_ON,
         "car_state": car_state,
@@ -776,19 +891,37 @@ def coherent_measurements(measurements, states):
     return True
 
 
+SIMULATION_HEALTH = "NOT_VERIFIED"
+
+
+def simulation_health_detail():
+    return {
+        "state": SIMULATION_HEALTH,
+        "errors": 0,
+        "write_errors": 0,
+        "last_error": "État réel non vérifié pendant la simulation",
+        "last_write_error": None,
+        "simulated": True,
+    }
+
+
 def dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mode_label, health_se=None, health_ctrl=None, cycle_duration=None):
+    simulation = mode_label in ("SIMULATION", "MODE SIMULATION")
     wallboxes = [states[name].as_dict(now) for name in ("A", "B")]
+    if simulation:
+        for wallbox in wallboxes:
+            wallbox["health"] = simulation_health_detail()
     return {
         "version": VERSION,
         "mode": mode_label,
         "cycle_duration_s": round(cycle_duration, 3) if cycle_duration is not None else None,
         "cycle_budget_s": BOUCLE_S,
         "cycle_late": bool(cycle_duration is not None and cycle_duration > BOUCLE_S),
-        "intro_l1": round(measurements.intro[0], 2),
-        "intro_l2": round(measurements.intro[1], 2),
-        "intro_l3": round(measurements.intro[2], 2),
-        "appt_a": [round(value, 2) for value in measurements.appt_a],
-        "appt_b": [round(value, 2) for value in measurements.appt_b],
+        "intro_l1": round(measurements.intro[0], 2) if intro_ok else None,
+        "intro_l2": round(measurements.intro[1], 2) if intro_ok else None,
+        "intro_l3": round(measurements.intro[2], 2) if intro_ok else None,
+        "appt_a": [round(value, 2) for value in measurements.appt_a] if ctrl_ok else [None, None, None],
+        "appt_b": [round(value, 2) for value in measurements.appt_b] if ctrl_ok else [None, None, None],
         "cons_a_ph": states["A"].setpoint.phases,
         "cons_a_amp": states["A"].setpoint.amp,
         "cons_b_ph": states["B"].setpoint.phases,
@@ -797,15 +930,15 @@ def dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mo
         "reel_b_amp": round(max(states["B"].currents), 2) if states["B"].current_valid else 0.0,
         "reel_a_kw": round(sum(states["A"].currents) * 230.0 / 1000.0, 3) if states["A"].current_valid else 0.0,
         "reel_b_kw": round(sum(states["B"].currents) * 230.0 / 1000.0, 3) if states["B"].current_valid else 0.0,
-        "ok_se": bool(intro_ok),
-        "ok_ctrl": bool(ctrl_ok),
-        "ok_a": bool(states["A"].current_valid and states["A"].health.state(now) != OFFLINE),
-        "ok_b": bool(states["B"].current_valid and states["B"].health.state(now) != OFFLINE),
+        "ok_se": None if simulation else bool(intro_ok),
+        "ok_ctrl": None if simulation else bool(ctrl_ok),
+        "ok_a": None if simulation else bool(states["A"].current_valid and states["A"].health.state(now) != OFFLINE),
+        "ok_b": None if simulation else bool(states["B"].current_valid and states["B"].health.state(now) != OFFLINE),
         "wallboxes": wallboxes,
-        "health_se": health_se.state(now) if health_se else ("HEALTHY" if intro_ok else "DEGRADED"),
-        "health_ctrl": health_ctrl.state(now) if health_ctrl else ("HEALTHY" if ctrl_ok else "DEGRADED"),
-        "health_se_detail": health_se.as_dict(now) if health_se else None,
-        "health_ctrl_detail": health_ctrl.as_dict(now) if health_ctrl else None,
+        "health_se": SIMULATION_HEALTH if simulation else (health_se.state(now) if health_se else ("HEALTHY" if intro_ok else "DEGRADED")),
+        "health_ctrl": SIMULATION_HEALTH if simulation else (health_ctrl.state(now) if health_ctrl else ("HEALTHY" if ctrl_ok else "DEGRADED")),
+        "health_se_detail": simulation_health_detail() if simulation else (health_se.as_dict(now) if health_se else None),
+        "health_ctrl_detail": simulation_health_detail() if simulation else (health_ctrl.as_dict(now) if health_ctrl else None),
         "ramp_turn": allocation.ramp_turn,
         "constrained": allocation.constrained,
         "reason": allocation.reason,
@@ -815,6 +948,7 @@ def dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mo
 
 
 def trace_row(mode_label, measurements, states, allocation, now, health_se=None, health_ctrl=None, cycle_duration=None):
+    simulation = mode_label in ("SIMULATION", "MODE SIMULATION")
     row = {
         "ts_iso": datetime.fromtimestamp(time.time()).isoformat(timespec="seconds"),
         "version": VERSION,
@@ -829,13 +963,13 @@ def trace_row(mode_label, measurements, states, allocation, now, health_se=None,
         "tag_b": states["B"].last_tag or "",
     }
     for index, name in enumerate(("intro_l1", "intro_l2", "intro_l3")):
-        row[name] = round(measurements.intro[index], 3)
+        row[name] = round(measurements.intro[index], 3) if measurements.intro_valid else None
     for prefix, values in (("appt_a", measurements.appt_a), ("appt_b", measurements.appt_b)):
         for index, value in enumerate(values):
-            row["%s_l%d" % (prefix, index + 1)] = round(value, 3)
+            row["%s_l%d" % (prefix, index + 1)] = round(value, 3) if measurements.ctrl_valid else None
     for name in ("A", "B"):
         state = states[name]
-        row["health_" + name.lower()] = state.health.state(now)
+        row["health_" + name.lower()] = SIMULATION_HEALTH if simulation else state.health.state(now)
         row["car_" + name.lower()] = state.car_state
         currents = state.currents if state.current_valid else [0.0, 0.0, 0.0]
         for index, value in enumerate(currents):
@@ -847,8 +981,8 @@ def trace_row(mode_label, measurements, states, allocation, now, health_se=None,
         row["target_%s_ph" % name.lower()] = target.phases
         row["target_%s_amp" % name.lower()] = target.amp
         row["target_%s_off" % name.lower()] = int(target.off)
-    row["health_se"] = health_se.state(now) if health_se else ("HEALTHY" if measurements.intro_valid else "DEGRADED")
-    row["health_ctrl"] = health_ctrl.state(now) if health_ctrl else ("HEALTHY" if measurements.ctrl_valid else "DEGRADED")
+    row["health_se"] = SIMULATION_HEALTH if simulation else (health_se.state(now) if health_se else ("HEALTHY" if measurements.intro_valid else "DEGRADED"))
+    row["health_ctrl"] = SIMULATION_HEALTH if simulation else (health_ctrl.state(now) if health_ctrl else ("HEALTHY" if measurements.ctrl_valid else "DEGRADED"))
     return row
 
 
@@ -904,15 +1038,32 @@ def main():
     next_api_poll = 0.0
 
     def read_real(read_walls=True, check_coherence=True):
-        intro, intro_ok = read_inverter(clients["se"], health_se, time.monotonic())
-        appt_a, appt_b, ctrl_ok = read_controller(clients["ctrl"], health_ctrl, time.monotonic())
+        read_now = time.monotonic()
+        intro, intro_ok = read_inverter(clients["se"], health_se, read_now)
+        appt_a, appt_b, ctrl_ok = read_controller(clients["ctrl"], health_ctrl, read_now)
         for name in ("A", "B"):
+            state = states[name]
             if read_walls:
-                read_wallbox(clients[name], states[name], time.monotonic())
-            update_phase_readiness(states[name], time.monotonic())
-            if read_walls and states[name].car_state == 1 and states[name].mode != NORMAL:
-                states[name].mode = NORMAL
-                states[name].resync = True
+                idle = not state.car_present and state.mode == NORMAL
+                state.health.stale_after = (
+                    WALLBOX_IDLE_HEALTH_STALE_S
+                    if not state.car_present
+                    else WALLBOX_ACTIVE_HEALTH_STALE_S
+                )
+                full_due = wallbox_needs_full_read(state, read_now)
+                poll_interval = WALLBOX_IDLE_CAR_POLL_S if idle else BOUCLE_S
+                car_due = (
+                    state.last_car_read is None
+                    or read_now - state.last_car_read >= poll_interval
+                )
+                if full_due or car_due:
+                    read_wallbox(clients[name], state, read_now, full=full_due)
+                elif idle:
+                    state.current_valid = False
+            update_phase_readiness(state, read_now)
+            if read_walls and state.car_state == 1 and state.mode != NORMAL:
+                state.mode = NORMAL
+                state.resync = True
                 logging.info("Borne %s débranchée : retour au mode Normal", name)
         measurements = Measurements(
             intro=intro,
@@ -1002,8 +1153,6 @@ def main():
                 )
                 intro_ok = measurements.intro_valid
                 ctrl_ok = measurements.ctrl_valid
-                health_se.read_ok(decision_now)
-                health_ctrl.read_ok(decision_now)
                 mode_label = "SIMULATION"
 
             if not handled and not MODE_SIMU and session_state in ("RECOVERY", "STOP_REQUESTED"):
@@ -1017,6 +1166,12 @@ def main():
                         state.simulated = False
                         state.requested_phase = None
                         state.phase_forbidden_signature = None
+                        state.last_full_read = None
+                        state.last_car_read = None
+                        state.last_nfc_poll = None
+                        state.last_nfc_http_poll = None
+                        state.pending_auto_tag = None
+                        state.pending_auto_since = None
                         clear_phase_cooldown(state)
                         state.mode = NORMAL
                         state.resync = True
@@ -1043,6 +1198,9 @@ def main():
                 if not MODE_SIMU and now >= next_api_poll:
                     next_api_poll = now + API_POLL_S
                     for name, ip in (("A", IP_WALLBOX_A), ("B", IP_WALLBOX_B)):
+                        state = states[name]
+                        if state.control_inhibited or (not state.car_present and state.mode == NORMAL):
+                            continue
                         start_api_poll(states, name, ip, api_busy, api_lock)
                 measurements, intro_ok, ctrl_ok = read_real(read_walls=True)
                 for name in ("A", "B"):
@@ -1056,7 +1214,10 @@ def main():
                 intro_ok = measurements.intro_valid
                 ctrl_ok = measurements.ctrl_valid
                 update_triphase_forbidden_events(states, measurements, now)
-                critical_ok = intro_ok and ctrl_ok
+                if not MODE_SIMU:
+                    for state in states.values():
+                        activate_pending_nfc(state, tag_store, wall_now)
+                    poll_nfc(states, clients, tag_store, now, wall_now)
                 if session_state in ("IDLE", "READY"):
                     simulation_confirmed = False
                 allocation = allocate_safe(measurements, now)
@@ -1081,15 +1242,6 @@ def main():
                     else:
                         state.setpoint = previous
                         state.resync = True
-                if critical_ok and not MODE_SIMU:
-                    for name, ip in (("A", IP_WALLBOX_A), ("B", IP_WALLBOX_B)):
-                        if not states[name].current_valid or states[name].control_inhibited:
-                            continue
-                        try:
-                            process_nfc(states[name], ip, tag_store, now, wall_now)
-                        except Exception as exc:
-                            logging.warning("Traitement NFC borne %s impossible : %s", name, exc)
-
             if allocation.ramp_turn is not None:
                 previous_turn = allocation.ramp_turn
             cycle_duration = time.monotonic() - now

@@ -26,12 +26,15 @@ class FakeClient:
         self.connected = True
         self.registers = {299: 6, 300: 6, 332: 2, 337: 0}
         self.writes = []
+        self.reads = []
         self.input_values = {}
 
     def read_holding_registers(self, address, count=1, slave=1):
+        self.reads.append(("holding", address, count))
         return FakeResponse([self.registers.get(address + index, 0) for index in range(count)])
 
     def read_input_registers(self, address, count=1, slave=1):
+        self.reads.append(("input", address, count))
         if address in self.input_values:
             return FakeResponse(self.input_values[address][:count])
         return FakeResponse([0] * count)
@@ -77,6 +80,26 @@ class IntegrationTests(unittest.TestCase):
         self.assertTrue(app.read_wallbox(client, state, 10.0))
         self.assertEqual(state.currents, [1.2, 3.4, 5.6])
 
+    def test_wallbox_idle_read_is_light_and_never_reads_eeprom_or_rfid_in_control_cycle(self):
+        client = FakeClient()
+        state = c.WallboxState("A")
+        self.assertTrue(app.read_wallbox(client, state, 10.0, full=False))
+        self.assertEqual(client.reads, [("input", app.REG_GOE_CAR_STATE, 1)])
+        self.assertFalse(state.current_valid)
+        client.reads.clear()
+        self.assertTrue(app.read_wallbox(client, state, 11.0, full=True))
+        addresses = [address for _, address, _ in client.reads]
+        self.assertNotIn(app.REG_GOE_AMP_EEPROM, addresses)
+        self.assertNotIn(app.REG_GOE_RFID_CARD, addresses)
+        state.car_state = 1
+        state.mode = c.NORMAL
+        state.last_full_read = 100.0
+        self.assertFalse(app.wallbox_needs_full_read(state, 105.0))
+        self.assertFalse(app.wallbox_needs_full_read(state, 110.0))
+        self.assertTrue(app.wallbox_needs_full_read(state, 160.0))
+        state.car_state = 2
+        self.assertTrue(app.wallbox_needs_full_read(state, 105.0))
+
     def test_api_status_distinguishes_allowed_and_requested_current(self):
         status = app.api_status({"acu": "6", "amp": "16", "car": "2", "alw": 1, "adi": 0})
         self.assertTrue(status["valid"])
@@ -116,6 +139,22 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(client.registers[337], 2)
         self.assertNotIn(300, [address for address, values in client.writes])
         self.assertEqual(state.health.state(11.0), c.HEALTHY)
+
+    def test_only_changed_volatile_register_is_written_and_read_back(self):
+        client = FakeClient()
+        client.registers.update({299: 6, 332: 1, 337: 2})
+        state = c.WallboxState("A")
+        state.health.read_ok(now=10.0)
+        state.actual = dict(client.registers)
+        state.initialized = True
+        state.last_written = (1, 6, 0)
+        target = c.Setpoint(phases=1, amp=16, off=False)
+        self.assertTrue(app.send_setpoint(client, state, target, 11.0))
+        self.assertEqual(client.writes, [(app.REG_GOE_AMP_SET, [16])])
+        self.assertEqual(client.reads, [("holding", app.REG_GOE_AMP_SET, 1)])
+        with self.assertRaises(ValueError):
+            app.ecrire_registre(client, app.REG_GOE_AMP_EEPROM, 16)
+        self.assertNotIn(app.REG_GOE_AMP_EEPROM, [address for address, _ in client.writes])
 
     def test_off_write_does_not_write_zero_amps(self):
         client = FakeClient()
@@ -428,6 +467,53 @@ class IntegrationTests(unittest.TestCase):
             self.assertEqual(state.mode, c.AUTOCONSOMMATION)
             self.assertEqual(store.find(serial)["last_used"], 123.0)
 
+    def test_nfc_before_connection_activates_only_within_60_seconds(self):
+        serial = "000000000000b1269277"
+        for elapsed, expected in ((59.0, True), (61.0, False)):
+            with self.subTest(elapsed=elapsed), tempfile.TemporaryDirectory() as directory:
+                store = TagStore(os.path.join(directory, "tags.json"))
+                store.add(serial)
+                state = c.WallboxState("A", car_state=1)
+                state.nfc_initialized = True
+                state.last_rfid = "0" * 20
+                state.actual = {"rfid": serial}
+                with mock.patch.object(app, "http_lrr", return_value=(True, 1)):
+                    app.process_nfc(state, "127.0.0.1", store, 11.0, wall_now=100.0)
+                self.assertEqual(state.mode, c.NORMAL)
+                self.assertEqual(state.pending_auto_tag, serial)
+                state.car_state = 2
+                self.assertEqual(app.activate_pending_nfc(state, store, 100.0 + elapsed), expected)
+                self.assertEqual(state.mode, c.AUTOCONSOMMATION if expected else c.NORMAL)
+                self.assertEqual(store.find(serial)["read_count"], 1)
+
+    def test_simulated_nfc_scan_before_connection_is_deferred(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TagStore(os.path.join(directory, "tags.json"))
+            serial = "000000000000b1269277"
+            store.add(serial)
+            state = c.WallboxState("A", car_state=1, simulated=True)
+            app.process_simulation_nfc(state, {"nfc": {"wallbox": "A", "serial": serial}}, store, 100.0)
+            self.assertEqual(state.pending_auto_tag, serial)
+            self.assertEqual(state.mode, c.NORMAL)
+            state.car_state = 2
+            app.process_simulation_nfc(state, {}, store, 120.0)
+            self.assertEqual(state.mode, c.AUTOCONSOMMATION)
+
+    def test_unknown_nfc_scan_is_available_for_dashboard_prefill(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TagStore(os.path.join(directory, "tags.json"))
+            serial = "aaaaaaaaaaaaaaaaaaaa"
+            state = c.WallboxState("A", car_state=2)
+            state.nfc_initialized = True
+            state.last_rfid = "0" * 20
+            state.actual = {"rfid": serial}
+            with mock.patch.object(app, "http_lrr", return_value=(True, 1)):
+                app.process_nfc(state, "127.0.0.1", store, 11.0, wall_now=100.0)
+            self.assertEqual(state.last_scan_serial, serial)
+            self.assertEqual(state.last_scan_at, 100.0)
+            self.assertFalse(state.last_scan_known)
+            self.assertEqual(state.as_dict()["last_scan_serial"], serial)
+
     def test_recovery_does_not_block_verified_wallbox_when_other_is_unreachable(self):
         class FailingClient(FakeClient):
             def read_holding_registers(self, address, count=1, slave=1):
@@ -469,6 +555,27 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(row["version"], c.VERSION)
         self.assertEqual(row["cycle_duration_s"], 2.5)
         self.assertEqual(row["cycle_late"], 1)
+
+    def test_simulation_health_is_not_reported_as_real_health(self):
+        states = {"A": c.WallboxState("A", simulated=True), "B": c.WallboxState("B", simulated=True)}
+        for state in states.values():
+            state.current_valid = True
+            state.health.read_ok(now=10.0)
+        measurements = c.Measurements([1, 2, 3], [4, 5, 6], [7, 8, 9], True, True)
+        allocation = c.allocate(states, measurements, now=10.0)
+        dashboard = app.dashboard_state(states, measurements, allocation, True, True, 10.0, "SIMULATION")
+        self.assertEqual(dashboard["health_se"], app.SIMULATION_HEALTH)
+        self.assertEqual(dashboard["health_ctrl"], app.SIMULATION_HEALTH)
+        self.assertIsNone(dashboard["ok_a"])
+        for wallbox in dashboard["wallboxes"]:
+            self.assertEqual(wallbox["health"]["state"], app.SIMULATION_HEALTH)
+        row = app.trace_row("SIMULATION", measurements, states, allocation, 10.0)
+        self.assertEqual(row["health_se"], app.SIMULATION_HEALTH)
+        self.assertEqual(row["health_a"], app.SIMULATION_HEALTH)
+        invalid = c.Measurements([0, 0, 0], [0, 0, 0], [0, 0, 0], False, False)
+        dashboard = app.dashboard_state(states, invalid, allocation, False, False, 10.0, "ACTIF")
+        self.assertIsNone(dashboard["intro_l1"])
+        self.assertEqual(dashboard["appt_a"], [None, None, None])
 
     def test_main_confirms_simulation_only_after_off_verification(self):
         class FakeSession:
@@ -537,6 +644,12 @@ class IntegrationTests(unittest.TestCase):
     def test_runtime_buffers_are_bounded(self):
         self.assertEqual(app.DASH_LOGS.maxlen, 300)
         self.assertEqual(app.TRACE_ARCHIVES_MAX, 72)
+        if "DELESTAGE_TRACE_DIR" not in os.environ:
+            self.assertTrue(app.TRACE_DIR.startswith("/dev/shm"))
+        if "DELESTAGE_STATE" not in os.environ:
+            self.assertTrue(app.STATE_FILE.startswith("/dev/shm"))
+        if "DELESTAGE_SIMULATION_STATE" not in os.environ:
+            self.assertTrue(app.SIMULATION_STATE_FILE.startswith("/dev/shm"))
 
     def test_registered_tag_activates_auto_without_toggle(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -106,6 +106,15 @@ class WallboxState:
     last_rfid: str = None
     last_lrr: object = None
     nfc_initialized: bool = False
+    last_nfc_poll: float = None
+    last_nfc_http_poll: float = None
+    last_car_read: float = None
+    last_full_read: float = None
+    last_scan_serial: str = None
+    last_scan_at: float = None
+    last_scan_known: bool = False
+    pending_auto_tag: str = None
+    pending_auto_since: float = None
     phase_switch_ready: bool = True
     mono_since: float = None
     phase_cooldown_until: float = None
@@ -174,6 +183,11 @@ class WallboxState:
             "api": self.api,
             "last_tag": self.last_tag,
             "last_tag_scan": self.last_tag_scan,
+            "last_scan_serial": self.last_scan_serial,
+            "last_scan_at": self.last_scan_at,
+            "last_scan_known": self.last_scan_known,
+            "pending_auto_tag": self.pending_auto_tag,
+            "pending_auto_since": self.pending_auto_since,
             "auto_blocked_cycles": self.auto_blocked_cycles,
             "phase_switch_ready": self.phase_switch_ready,
             "control_inhibited": self.control_inhibited,
