@@ -32,6 +32,17 @@ CAR_OPTIONS = (
 CAR_STATES = {"absent": 1, "triphase": 2, "monophase": 2, "pause": 4}
 
 
+def delivered_current(setpoint, requested, connected, paused):
+    if not connected or paused:
+        return 0.0
+    return max(0.0, min(float(setpoint), float(requested)))
+
+
+def aggregate_appt_b(base, keba_enabled, keba_requested):
+    extra = float(keba_requested) if keba_enabled else 0.0
+    return [round((float(value) + extra) * 2) / 2 for value in base]
+
+
 def load_goe_photo():
     data = base64.b64decode(GOE_IMAGE_BASE64)
     handle = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
@@ -268,14 +279,15 @@ class SimulationApp:
     def __init__(self, root):
         self.root = root
         root.title("Délestage — Simulation technicien")
-        root.geometry("1200x1050")
-        root.minsize(1000, 800)
+        root.geometry("1200x1200")
+        root.minsize(1000, 900)
         self.fields = {}
-        self.keba_b = tk.BooleanVar(value=False)
+        self.keba_active = tk.BooleanVar(value=False)
         self.status = tk.StringVar(value="Session non enregistrée")
         self.error = tk.StringVar(value="")
         self.nfc_pending = False
         self.goe_widgets = {}
+        self.wallbox_details = {}
         self.client = SimulationClient(self)
         self.build()
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -296,8 +308,8 @@ class SimulationApp:
         measurements.pack(fill=tk.X, pady=8)
         for column, (name, label, minimum, maximum) in enumerate((
             ("intro", "Introduction générale", -63, 63),
-            ("appt_a", "Appartement A", 0, 35),
-            ("appt_b", "Appartement B", 0, 35),
+            ("appt_a", "Appartement A — mesure", 0, 35),
+            ("appt_b", "Appartement B — hors Keba", 0, 35),
         )):
             group = ttk.LabelFrame(measurements, text=label, padding=6)
             group.grid(row=0, column=column, padx=6, sticky="nsew")
@@ -340,17 +352,50 @@ class SimulationApp:
                 resolution=0.5,
                 orient=tk.HORIZONTAL,
                 showvalue=True,
-                label="Courant borne (A)",
+                label="Consigne NanoPi simulée (A/ph)",
                 variable=self.fields["amp_" + name],
+                command=lambda _value: self.update_preview(),
+            )
+            scale.pack(fill=tk.X, pady=(6, 0))
+            self.fields["request_" + name] = tk.DoubleVar(value=0.0)
+            scale = tk.Scale(
+                group,
+                from_=0,
+                to=16,
+                resolution=0.5,
+                orient=tk.HORIZONTAL,
+                showvalue=True,
+                label="Demande voiture Go-e (A/ph)",
+                variable=self.fields["request_" + name],
                 command=lambda _value: self.update_preview(),
             )
             scale.pack(fill=tk.X, pady=(6, 0))
             if name == "b":
                 ttk.Checkbutton(
                     group,
-                    text="Borne Keba : charge 3P / 13 A",
-                    variable=self.keba_b,
+                    text="Keba actif (3P)",
+                    variable=self.keba_active,
                     command=self.update_preview,
+                ).pack(anchor=tk.W, pady=(6, 0))
+                self.fields["request_keba_b"] = tk.DoubleVar(value=13.0)
+                scale = tk.Scale(
+                    group,
+                    from_=0,
+                    to=13,
+                    resolution=0.5,
+                    orient=tk.HORIZONTAL,
+                    showvalue=True,
+                    label="Demande Keba (A/ph)",
+                    variable=self.fields["request_keba_b"],
+                    command=lambda _value: self.update_preview(),
+                )
+                scale.pack(fill=tk.X, pady=(6, 0))
+                self.appt_b_total = tk.StringVar()
+                ttk.Label(
+                    group,
+                    textvariable=self.appt_b_total,
+                    foreground="#475569",
+                    wraplength=520,
                 ).pack(anchor=tk.W, pady=(6, 0))
         wallboxes = ttk.LabelFrame(frame, text="Aperçu visuel local — Go-e Core", padding=8)
         wallboxes.pack(fill=tk.X, pady=8)
@@ -361,9 +406,16 @@ class SimulationApp:
             card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=6)
             self.goe_widgets[name] = GoECoreWidget(card, label)
             self.goe_widgets[name].pack()
+            self.wallbox_details[name] = tk.StringVar()
+            ttk.Label(
+                card,
+                textvariable=self.wallbox_details[name],
+                justify=tk.LEFT,
+                font=("Consolas", 9),
+            ).pack(anchor=tk.W, pady=(4, 0))
         ttk.Label(
             wallboxes,
-            text="Aperçu graphique local uniquement ; aucune consigne réelle n'est envoyée par ces réglages.",
+            text="Aperçu local : les demandes et les animations ne sont pas des consignes réelles. Les mesures agrégées sont envoyées au NanoPi.",
             foreground="#475569",
         ).pack(anchor=tk.W, pady=(4, 0))
         nfc = ttk.LabelFrame(frame, text="Scan NFC simulé", padding=8)
@@ -392,11 +444,18 @@ class SimulationApp:
     def phase_count(self, name):
         return 1 if self.fields["car_" + name].get() == "monophase" else 3
 
+    def aggregated_appt_b(self):
+        return aggregate_appt_b(
+            self.vector("appt_b"),
+            bool(self.keba_active.get()),
+            float(self.fields["request_keba_b"].get()),
+        )
+
     def payload(self):
         payload = {
             "intro": self.vector("intro"),
             "appt_a": self.vector("appt_a"),
-            "appt_b": self.vector("appt_b"),
+            "appt_b": self.aggregated_appt_b(),
             "car": {
                 "A": CAR_STATES[self.fields["car_a"].get()],
                 "B": CAR_STATES[self.fields["car_b"].get()],
@@ -405,7 +464,6 @@ class SimulationApp:
                 "A": self.phase_count("a"),
                 "B": self.phase_count("b"),
             },
-            "keba_b": bool(self.keba_b.get()),
         }
         if self.nfc_pending:
             serial = self.nfc_serial.get().strip().lower()
@@ -416,15 +474,35 @@ class SimulationApp:
         return payload
 
     def update_preview(self):
+        if len(self.goe_widgets) != 2:
+            return
+        appt_b = self.aggregated_appt_b()
+        keba_request = float(self.fields["request_keba_b"].get())
+        keba_delivered = keba_request if self.keba_active.get() else 0.0
+        self.appt_b_total.set(
+            "Appt B envoyé : L1/L2/L3 = %s A · Keba délivré : %.1f A/ph"
+            % (" / ".join("%.1f" % value for value in appt_b), keba_delivered)
+        )
         for name in ("a", "b"):
             choice = self.fields["car_" + name].get()
-            amp = float(self.fields["amp_" + name].get())
+            setpoint = float(self.fields["amp_" + name].get())
+            requested = float(self.fields["request_" + name].get())
             phases = self.phase_count(name)
             connected = choice in ("triphase", "monophase", "pause")
-            paused = choice == "pause" or amp <= 0.2
-            current = 0.0 if paused else amp
+            paused = choice == "pause"
+            current = delivered_current(setpoint, requested, connected, paused)
             power = current * (3 if phases == 3 else 1) * 0.230
-            self.goe_widgets[name].mettre_a_jour(connected, paused, phases, current, power)
+            self.goe_widgets[name].mettre_a_jour(
+                connected,
+                paused or current <= 0.2,
+                phases,
+                current,
+                power,
+            )
+            self.wallbox_details[name].set(
+                "Consigne NanoPi simulée : %.1f A/ph\nDemande voiture : %.1f A/ph\nCourant délivré : %.1f A/ph"
+                % (setpoint, requested, current)
+            )
 
     def animate_preview(self):
         try:

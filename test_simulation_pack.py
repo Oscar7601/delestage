@@ -49,6 +49,7 @@ class SimulationPackTests(unittest.TestCase):
         self.assertIn(b'NANOPI_HOST = "192.168.50.1"', pack)
         self.assertIn(b"NANOPI_PORT = 8080", pack)
         self.assertNotIn(b"test-password", pack)
+        self.assertNotIn(b'"keba_b":', pack)
         registration = self.registration_token(pack)
         with open(self.state_file, encoding="utf-8") as handle:
             stored = handle.read()
@@ -104,7 +105,6 @@ class SimulationPackTests(unittest.TestCase):
                 "appt_b": [0, 0, 0],
                 "car": {"A": 2, "B": 1},
                 "phases": {"A": 1, "B": 3},
-                "keba_b": True,
             },
             now=102,
         )
@@ -145,11 +145,33 @@ class SimulationPackTests(unittest.TestCase):
             {"phases": {"A": 2}},
             {"phases": {"A": True}},
             {"nfc": {"wallbox": "C", "serial": "b1269277"}},
+            {"keba_b": True},
             {"keba_b": 1},
         ]
         for payload in invalid_payloads:
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 self.manager.agent("heartbeat", token, "192.168.50.60", payload, now=101)
+
+    def test_gui_aggregation_and_delivered_current(self):
+        path = os.path.join(os.path.dirname(__file__), "simulation_client.py")
+        with open(path, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), filename=path)
+        names = {"delivered_current", "aggregate_appt_b"}
+        functions = [
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name in names
+        ]
+        namespace = {}
+        exec(compile(ast.Module(body=functions, type_ignores=[]), path, "exec"), namespace)
+        aggregate = namespace["aggregate_appt_b"]
+        delivered = namespace["delivered_current"]
+        self.assertEqual(aggregate([1, 2, 3], True, 13), [14, 15, 16])
+        self.assertEqual(aggregate([1, 2, 3], False, 13), [1, 2, 3])
+        self.assertEqual(aggregate([1.5, 2.5, 3.5], True, 6.5), [8, 9, 10])
+        self.assertEqual(delivered(6, 10, True, False), 6)
+        self.assertEqual(delivered(10, 6, True, False), 6)
+        self.assertEqual(delivered(10, 6, False, False), 0)
+        self.assertEqual(delivered(10, 6, True, True), 0)
 
     def test_pending_pack_survives_dashboard_restart(self):
         access = self.unlock()
