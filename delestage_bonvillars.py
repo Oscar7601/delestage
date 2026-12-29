@@ -667,6 +667,14 @@ def apply_simulation_allocation(states, allocation, payload, now):
         state.health.write_ok()
 
 
+def allocate_simulation_cycle(states, base_measurements, payload, now, allocate_fn):
+    control_measurements = simulation_dashboard_measurements(base_measurements, states)
+    allocation = allocate_fn(control_measurements, now)
+    constrain_simulation_phases(states, control_measurements, allocation, payload, now)
+    apply_simulation_allocation(states, allocation, payload, now)
+    return allocation, simulation_dashboard_measurements(base_measurements, states)
+
+
 def off_allocation(states, reason):
     return Allocation(
         setpoints={"A": off_setpoint(states["A"]), "B": off_setpoint(states["B"])},
@@ -899,17 +907,16 @@ def main():
             if not handled and simulation_confirmed and session_state in ("ACTIVE", "GRACE"):
                 handled = True
                 payload = session.get("payload") or {}
-                measurements = simulation_measurements(payload)
+                base_measurements = simulation_measurements(payload)
                 prepare_simulation_states(states, payload, now)
                 for name in ("A", "B"):
                     try:
                         process_simulation_nfc(states[name], payload, tag_store, wall_now)
                     except Exception as exc:
                         logging.warning("Scan NFC simulé ignoré sur borne %s : %s", name, exc)
-                allocation = allocate_safe(measurements, now)
-                constrain_simulation_phases(states, measurements, allocation, payload, now)
-                apply_simulation_allocation(states, allocation, payload, now)
-                measurements = simulation_dashboard_measurements(measurements, states)
+                allocation, measurements = allocate_simulation_cycle(
+                    states, base_measurements, payload, now, allocate_safe
+                )
                 intro_ok = measurements.intro_valid
                 ctrl_ok = measurements.ctrl_valid
                 health_se.read_ok(now)
