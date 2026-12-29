@@ -156,6 +156,26 @@ class GoECoreWidget(ttk.Frame):
             y = (GOE_RING_CENTER_Y + GOE_RING_RADIUS * math.sin(angle)) * scale_y
             led = self.canvas.create_oval(x - led_radius, y - led_radius, x + led_radius, y + led_radius, fill="#2b303a", outline="")
             self.led_ids.append(led)
+        decimal_x = (GOE_RING_CENTER_X + GOE_RING_RADIUS / 2.0) * scale_x
+        power_y = GOE_RING_CENTER_Y * scale_y
+        power_font_size = max(10, int(round(self.photo.width() * 0.083)))
+        power_font = ("Consolas", power_font_size, "bold")
+        self.power_integer_id = self.canvas.create_text(
+            decimal_x - power_font_size * 0.12, power_y,
+            text="0", anchor="e", fill="#ffffff", font=power_font,
+        )
+        self.power_separator_id = self.canvas.create_text(
+            decimal_x, power_y, text=".", anchor="w", fill="#ffffff", font=power_font,
+        )
+        self.power_fraction_id = self.canvas.create_text(
+            decimal_x + power_font_size * 0.28, power_y,
+            text="0", anchor="w", fill="#ffffff", font=power_font,
+        )
+        self.power_unit_id = self.canvas.create_text(
+            decimal_x + power_font_size * 1.05, power_y,
+            text="kW", anchor="w", fill="#ffffff",
+            font=("Consolas", max(8, power_font_size // 2), "bold"),
+        )
         self.lbl_info = tk.Label(
             self,
             text="0.00 kW | 0.0 A/ph | 3P",
@@ -176,6 +196,20 @@ class GoECoreWidget(ttk.Frame):
         if key != self._last_info:
             self._last_info = key
             self.lbl_info.config(text=texte, fg=couleur)
+
+    def _appliquer_power(self, value):
+        if value is None:
+            text = "--.-"
+        else:
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                text = "--.-"
+            else:
+                text = "%.1f" % max(0.0, number) if math.isfinite(number) else "--.-"
+        integer, fraction = text.split(".")
+        self.canvas.itemconfig(self.power_integer_id, text=integer)
+        self.canvas.itemconfig(self.power_fraction_id, text=fraction)
 
     def mettre_a_jour(self, branchee, en_pause, phases, amp_reelle, puissance_kw, en_panne=False, off=False):
         current_value = 0.0
@@ -214,6 +248,7 @@ class GoECoreWidget(ttk.Frame):
         }
         self._appliquer_leds(goe_led_colors(wall, time.time() * 1000.0))
         self._appliquer_info(info, info_color)
+        self._appliquer_power(puissance_kw if current_valid else None)
 
 
 class SimulationClient:
