@@ -181,6 +181,14 @@ class SimulationPackTests(unittest.TestCase):
         self.assertEqual(namespace["format_amp"](None), "indisponible")
         self.assertEqual(namespace["format_amp"]("invalid"), "indisponible")
 
+    def test_gui_requests_start_automatically_when_opened(self):
+        path = os.path.join(os.path.dirname(__file__), "simulation_client.py")
+        with open(path, encoding="utf-8") as handle:
+            source = handle.read()
+        automatic_start = source.index("self.client.start_after_register = True")
+        registration = source.index("self.client.register()")
+        self.assertLess(automatic_start, registration)
+
     def test_controller_snapshot_exposes_payload_and_expires_after_grace(self):
         access = self.unlock()
         token = self.registration_token(self.manager.create_pack(access, now=100))

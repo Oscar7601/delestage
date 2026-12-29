@@ -324,6 +324,7 @@ class SimulationApp:
         self.update_preview()
         root.after(250, self.animate_preview)
         root.after(250, self.refresh_nano_data)
+        self.client.start_after_register = True
         self.client.register()
 
     def after(self, delay, callback):
@@ -503,7 +504,7 @@ class SimulationApp:
         ttk.Button(actions, text="Actualiser", command=self.client.heartbeat).pack(side=tk.LEFT, padx=3)
         ttk.Label(
             frame,
-            text="Le NanoPi reste maître des bornes réelles. Fermez cette fenêtre pour demander l'arrêt.",
+            text="Le démarrage est demandé à l'ouverture. Le NanoPi reste maître des bornes réelles et confirme SIMULATION après vérification Off. Fermez cette fenêtre pour demander l'arrêt.",
             wraplength=1040,
         ).pack(anchor=tk.W, pady=4)
 
