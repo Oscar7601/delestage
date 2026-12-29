@@ -176,6 +176,20 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(states["B"].currents, [0.0, 0.0, 0.0])
         self.assertEqual(states["A"].setpoint.amp, 16)
 
+    def test_simulation_dashboard_adds_actual_wallbox_currents_per_phase(self):
+        states = {
+            "A": c.WallboxState("A", currents=[6.0, 0.0, 0.0], current_valid=True),
+            "B": c.WallboxState("B", currents=[2.0, 4.0, 0.0], current_valid=True),
+        }
+        measurements = c.Measurements(
+            intro=[1.0, 2.0, 3.0], appt_a=[4.0, 5.0, 6.0], appt_b=[7.0, 8.0, 9.0],
+            intro_valid=True, ctrl_valid=True,
+        )
+        display = app.simulation_dashboard_measurements(measurements, states)
+        self.assertEqual(display.intro, [9.0, 6.0, 3.0])
+        self.assertEqual(display.appt_a, [10.0, 5.0, 6.0])
+        self.assertEqual(display.appt_b, [9.0, 12.0, 9.0])
+
     def test_simulation_respects_requested_single_phase_mapping(self):
         states = {"A": c.WallboxState("A", car_state=2), "B": c.WallboxState("B", car_state=1)}
         payload = {
@@ -302,6 +316,8 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(session.acknowledged, 1)
         self.assertEqual(session.recoveries, 1)
         self.assertEqual(published[0]["mode"], "SIMULATION")
+        self.assertEqual(published[0]["intro_l1"], 6.0)
+        self.assertEqual(published[0]["appt_a"][0], 6.0)
         self.assertEqual(published[-1]["mode"], "ACTIF")
         self.assertEqual(wall_a.registers[app.REG_GOE_FORCE_STATE], app.FORCE_OFF)
         self.assertEqual(wall_b.registers[app.REG_GOE_FORCE_STATE], app.FORCE_OFF)

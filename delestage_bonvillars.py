@@ -537,6 +537,18 @@ def simulation_measurements(payload):
     return Measurements(intro=intro, appt_a=appt_a, appt_b=appt_b, intro_valid=True, ctrl_valid=True)
 
 
+def simulation_dashboard_measurements(measurements, states):
+    currents_a = states["A"].currents if states["A"].current_valid else [0.0, 0.0, 0.0]
+    currents_b = states["B"].currents if states["B"].current_valid else [0.0, 0.0, 0.0]
+    return Measurements(
+        intro=[measurements.intro[index] + currents_a[index] + currents_b[index] for index in range(3)],
+        appt_a=[measurements.appt_a[index] + currents_a[index] for index in range(3)],
+        appt_b=[measurements.appt_b[index] + currents_b[index] for index in range(3)],
+        intro_valid=measurements.intro_valid,
+        ctrl_valid=measurements.ctrl_valid,
+    )
+
+
 def prepare_simulation_states(states, payload, now):
     cars = payload.get("car", {}) if isinstance(payload, dict) else {}
     phases = payload.get("phases", {}) if isinstance(payload, dict) else {}
@@ -897,6 +909,7 @@ def main():
                 allocation = allocate_safe(measurements, now)
                 constrain_simulation_phases(states, measurements, allocation, payload, now)
                 apply_simulation_allocation(states, allocation, payload, now)
+                measurements = simulation_dashboard_measurements(measurements, states)
                 intro_ok = measurements.intro_valid
                 ctrl_ok = measurements.ctrl_valid
                 health_se.read_ok(now)

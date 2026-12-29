@@ -162,7 +162,7 @@ class SimulationPackTests(unittest.TestCase):
         path = os.path.join(os.path.dirname(__file__), "simulation_client.py")
         with open(path, encoding="utf-8") as handle:
             tree = ast.parse(handle.read(), filename=path)
-        names = {"delivered_current", "aggregate_appt_b", "format_amp"}
+        names = {"delivered_current", "aggregate_appt_b", "aggregate_intro", "format_amp"}
         functions = [
             node for node in tree.body
             if isinstance(node, ast.FunctionDef) and node.name in names
@@ -170,10 +170,13 @@ class SimulationPackTests(unittest.TestCase):
         namespace = {}
         exec(compile(ast.Module(body=functions, type_ignores=[]), path, "exec"), namespace)
         aggregate = namespace["aggregate_appt_b"]
+        aggregate_intro = namespace["aggregate_intro"]
         delivered = namespace["delivered_current"]
         self.assertEqual(aggregate([1, 2, 3], True, 13), [14, 15, 16])
         self.assertEqual(aggregate([1, 2, 3], False, 13), [1, 2, 3])
         self.assertEqual(aggregate([1.5, 2.5, 3.5], True, 6.5), [8, 9, 10])
+        self.assertEqual(aggregate_intro([1, 2, 3], True, 13), [14, 15, 16])
+        self.assertEqual(aggregate_intro([1, 2, 3], False, 13), [1, 2, 3])
         self.assertEqual(delivered(6, 10, True, False), 6)
         self.assertEqual(delivered(10, 6, True, False), 6)
         self.assertEqual(delivered(10, 6, False, False), 0)
@@ -208,6 +211,8 @@ class SimulationPackTests(unittest.TestCase):
         self.assertIn('text="Quitter"', source)
         self.assertIn("daemon=False", source)
         self.assertIn("def _stop_on_close", source)
+        self.assertIn("def _position_power_digits", source)
+        self.assertIn('anchor="center"', source)
         self.assertIn('root.state("zoomed")', source)
         self.assertNotIn("-fullscreen", source)
         self.assertIn("root.after(1000, self.heartbeat_loop)", source)
@@ -329,6 +334,7 @@ class SimulationPackTests(unittest.TestCase):
                 self.canvas = Canvas()
                 self.power_integer_id = 1
                 self.power_fraction_id = 2
+                self._position_power_digits = lambda: None
 
         fake = FakeWidget()
         namespace["_appliquer_power"](fake, 12.34)

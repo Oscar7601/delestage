@@ -53,6 +53,11 @@ def aggregate_appt_b(base, keba_enabled, keba_requested):
     return [round((float(value) + extra) * 2) / 2 for value in base]
 
 
+def aggregate_intro(base, keba_enabled, keba_requested):
+    extra = float(keba_requested) if keba_enabled else 0.0
+    return [round((float(value) + extra) * 2) / 2 for value in base]
+
+
 def format_amp(value, suffix=" A/ph"):
     if value is None:
         return "indisponible"
@@ -160,15 +165,17 @@ class GoECoreWidget(ttk.Frame):
         power_y = GOE_RING_CENTER_Y * scale_y
         power_font_size = max(10, int(round(self.photo.width() * 0.083)))
         power_font = ("Consolas", power_font_size, "bold")
+        self.power_decimal_x = decimal_x
+        self.power_font_size = power_font_size
         self.power_integer_id = self.canvas.create_text(
-            decimal_x - power_font_size * 0.12, power_y,
+            decimal_x - power_font_size * 0.25, power_y,
             text="0", anchor="e", fill="#ffffff", font=power_font,
         )
         self.power_separator_id = self.canvas.create_text(
-            decimal_x, power_y, text=".", anchor="w", fill="#ffffff", font=power_font,
+            decimal_x, power_y, text=".", anchor="center", fill="#ffffff", font=power_font,
         )
         self.power_fraction_id = self.canvas.create_text(
-            decimal_x + power_font_size * 0.28, power_y,
+            decimal_x + power_font_size * 0.25, power_y,
             text="0", anchor="w", fill="#ffffff", font=power_font,
         )
         self.lbl_info = tk.Label(
@@ -192,6 +199,18 @@ class GoECoreWidget(ttk.Frame):
             self._last_info = key
             self.lbl_info.config(text=texte, fg=couleur)
 
+    def _position_power_digits(self):
+        integer_box = self.canvas.bbox(self.power_integer_id)
+        if integer_box:
+            x, y = self.canvas.coords(self.power_integer_id)
+            desired_right = self.power_decimal_x - self.power_font_size * 0.25
+            self.canvas.coords(self.power_integer_id, x + desired_right - integer_box[2], y)
+        fraction_box = self.canvas.bbox(self.power_fraction_id)
+        if fraction_box:
+            x, y = self.canvas.coords(self.power_fraction_id)
+            desired_left = self.power_decimal_x + self.power_font_size * 0.25
+            self.canvas.coords(self.power_fraction_id, x + desired_left - fraction_box[0], y)
+
     def _appliquer_power(self, value):
         if value is None:
             text = "--.-"
@@ -205,6 +224,7 @@ class GoECoreWidget(ttk.Frame):
         integer, fraction = text.split(".")
         self.canvas.itemconfig(self.power_integer_id, text=integer)
         self.canvas.itemconfig(self.power_fraction_id, text=fraction)
+        self._position_power_digits()
 
     def mettre_a_jour(self, branchee, en_pause, phases, amp_reelle, puissance_kw, en_panne=False, off=False):
         current_value = 0.0
@@ -536,7 +556,7 @@ class SimulationApp:
         )
         ttk.Label(
             commun,
-            text="Valeur commune envoyée sur L1/L2/L3.",
+            text="Valeur commune + Keba si actif, envoyée sur L1/L2/L3.",
             foreground=MUTED,
             wraplength=360,
         ).pack(anchor=tk.W, pady=(4, 0))
@@ -720,7 +740,11 @@ class SimulationApp:
 
     def payload(self):
         payload = {
-            "intro": self.common_vector(),
+            "intro": aggregate_intro(
+                self.common_vector(),
+                bool(self.keba_active.get()),
+                float(self.fields["request_keba_b"].get()),
+            ),
             "appt_a": self.vector("appt_a"),
             "appt_b": self.aggregated_appt_b(),
             "car": {
