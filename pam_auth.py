@@ -34,6 +34,14 @@ class PamConv(ctypes.Structure):
     _fields_ = [("conv", ConvFunction), ("appdata_ptr", ctypes.c_void_p)]
 
 
+def _prompt_value(style, username_bytes, password_bytes):
+    if style == PAM_PROMPT_ECHO_OFF:
+        return password_bytes
+    if style == PAM_PROMPT_ECHO_ON:
+        return username_bytes
+    return None
+
+
 def authenticate(password, username="delestage"):
     if username != "delestage" or not isinstance(password, str) or not password:
         return False
@@ -47,6 +55,7 @@ def authenticate(password, username="delestage"):
     libc.strdup.restype = ctypes.c_void_p
     libc.strdup.argtypes = [ctypes.c_char_p]
     password_bytes = password.encode("utf-8")
+    username_bytes = username.encode("utf-8")
 
     @ConvFunction
     def converse(number, messages, responses, appdata):
@@ -58,15 +67,16 @@ def authenticate(password, username="delestage"):
         response_array = ctypes.cast(memory, ctypes.POINTER(PamResponse))
         for index in range(number):
             style = messages[index].contents.msg_style
-            if style in (PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON):
-                value = libc.strdup(password_bytes)
-                if not value:
-                    return PAM_BUF_ERR
-                response_array[index].resp = ctypes.cast(value, ctypes.c_char_p)
-                response_array[index].resp_retcode = 0
-            else:
+            value_bytes = _prompt_value(style, username_bytes, password_bytes)
+            if value_bytes is None:
                 response_array[index].resp = None
                 response_array[index].resp_retcode = 0
+                continue
+            value = libc.strdup(value_bytes)
+            if not value:
+                return PAM_BUF_ERR
+            response_array[index].resp = ctypes.cast(value, ctypes.c_char_p)
+            response_array[index].resp_retcode = 0
         responses[0] = response_array
         return PAM_SUCCESS
 
@@ -82,7 +92,7 @@ def authenticate(password, username="delestage"):
         conversation = PamConv(conv=converse, appdata_ptr=None)
         handle = ctypes.c_void_p()
         try:
-            result = libpam.pam_start(service, username.encode("utf-8"), ctypes.byref(conversation), ctypes.byref(handle))
+            result = libpam.pam_start(service, username_bytes, ctypes.byref(conversation), ctypes.byref(handle))
             if result != PAM_SUCCESS:
                 continue
             result = libpam.pam_authenticate(handle, 0)
