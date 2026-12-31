@@ -388,7 +388,15 @@ class DashboardTests(unittest.TestCase):
             "cpuColor(emmcPercent)",
             "viewBox:'10 0 380 600'",
             'id="network_view_toggle"',
-            'id="network_view_label"',
+            'id="network_real_label"',
+            'id="network_simulated_label"',
+            'class="network-toggle"',
+            "network-toggle-thumb",
+            ">état réel</span>",
+            ">état simulé</span>",
+            "justify-content:flex-start",
+            "linear-gradient(90deg,#22c55e",
+            "#dc2626",
             "affichage état réel",
             "affichage état simulé",
             "function toggleNetworkView()",
@@ -401,6 +409,8 @@ class DashboardTests(unittest.TestCase):
             "wallboxOffline",
             "realOffline",
             "dominant-baseline=\"central\"",
+            "dy=\"-0.10em\"",
+            "compact?16:18",
         ):
             self.assertIn(fragment, text)
 
