@@ -19,6 +19,14 @@ HISTORY_DIR = os.environ.get("DELESTAGE_HISTORY_DIR", "/opt/delestage/history")
 HISTORY_MAX_POINTS = 2000
 STATE_FILE = os.environ.get("DELESTAGE_STATE", "/dev/shm/etat_temps_reel.json")
 GOE_IMAGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "goe_core.png")
+IMAGE_FILES = {
+    "switch_tenda": ("switch_tenda.png", "image/png"),
+    "nanopi_r2s": ("nanopi_r2s.jpg", "image/jpeg"),
+    "solaredge_se10k": ("solaredge_se10k.webp", "image/webp"),
+    "goe_controller": ("goe_controller.webp", "image/webp"),
+    "switch_delta": ("switch_delta.png", "image/png"),
+    "tesla_model3": ("tesla_model3.png", "image/png"),
+}
 TAGS_FILE = os.environ.get("DELESTAGE_TAGS", "/opt/delestage/tags.json")
 TAG_STORE = TagStore(TAGS_FILE)
 HOST = os.environ.get("DELESTAGE_DASHBOARD_HOST", "192.168.50.1")
@@ -135,7 +143,7 @@ HTML = r"""<!DOCTYPE html>
 <title>Délestage Bonvillars</title>
 <style>
 body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}h1{font-size:20px}.mode-badge{font-size:20px;line-height:1.2;padding:2px 10px;vertical-align:middle}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tabs{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}.tab,button,.btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 11px;cursor:pointer;text-decoration:none}.tab.active{border-color:#38bdf8;color:#38bdf8}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start}.card{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:13px}.card h2,.card h3{font-size:14px;color:#94a3b8;margin:0 0 9px}.badge{display:inline-block;border:1px solid #475569;border-radius:12px;padding:3px 8px;font-size:12px}.ok{color:#4ade80;border-color:#166534}.warn{color:#fbbf24;border-color:#92400e}.err{color:#f87171;border-color:#991b1b}.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font:12px monospace;line-height:1.2;height:14.4em;min-height:14.4em;overflow-y:auto;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px;border-bottom:1px solid #334155;vertical-align:top}input,select{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:5px;padding:7px;margin:3px 0;max-width:100%}label{display:block;font-size:12px;color:#94a3b8;margin-top:7px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.note{font-size:12px;color:#94a3b8;line-height:1.5}#ramp{white-space:pre-line}pre{white-space:pre-wrap}.danger{color:#f87171}details{margin-top:6px}summary{cursor:pointer;color:#94a3b8}.goe-photo-card{text-align:left;display:flex;gap:12px;align-items:flex-start;min-height:430px}.goe-info{flex:1 1 auto;min-width:0}.goe-photo{position:relative;flex:0 0 clamp(170px,16vw,240px);width:100%;max-width:240px;aspect-ratio:800/1280;margin:0 0 0 auto}.goe-photo img{display:block;width:100%;height:100%}.goe-led{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);background:#2b303a;box-shadow:0 0 3px #0008}.goe-power{position:absolute;right:26%;top:67.8537%;transform:translateY(-50%);color:#fff;font-family:monospace;font-size:clamp(12px,1.2vw,20px);font-weight:700;pointer-events:none;text-align:right;white-space:nowrap;text-shadow:0 1px 2px #000}.photo-details{text-align:left;font-size:13px;line-height:1.55;color:#e2e8f0;margin:0}.wallbox-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:6px 0;font:11px monospace}.wallbox-table td{padding:3px 4px;text-align:center;border-bottom:1px solid #334155}.wallbox-table td:first-child{width:38%;text-align:left}.wallbox-table .wallbox-table-empty{background:transparent;border:0}.wallbox-table .wallbox-table-heading{color:#94a3b8;font-weight:700}.photo-details span[data-photo-status]{font-size:12px;font-weight:700}.photo-legend{font-size:11px;margin-top:8px}.gauge-card{min-width:0;padding:10px}.gauge-legend{margin-bottom:8px}.gauges{display:grid;gap:4px;width:100%}.gauge-row{display:flex;gap:6px;align-items:flex-start;width:100%}.gauge-label{flex:0 0 30px;font-size:12px;color:#94a3b8;padding-top:3px}.gauge-main{flex:1 1 auto;min-width:0}.gauge-track{position:relative;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px}.gauge-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#38bdf8;border-radius:3px 0 0 3px;transition:width .25s}.gauge-fill.warn{background:#fbbf24}.gauge-fill.err{background:#f87171}.gauge-target,.gauge-limit{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fbbf24}.gauge-limit{background:#f87171}.gauge-ticks{position:relative;height:12px;margin-top:1px;font-size:9px;color:#94a3b8}.gauge-tick{position:absolute;transform:translateX(-50%);white-space:nowrap}.gauge-tick:first-child{transform:none}.gauge-tick:last-child{transform:translateX(-100%)}.gauge-value{flex:0 0 64px;text-align:left;font:12px monospace;color:#e2e8f0;white-space:nowrap;padding-top:2px}.logs-card{margin-top:12px}.overview-grid{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}.overview-grid .gauge-card{display:flex;flex-direction:column}.overview-grid .gauge-card .intro-note,.overview-grid .gauge-card .phase-note{margin-top:auto;padding-top:8px}.secondary-grid{grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:stretch;margin-top:16px}.wallbox-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}.secondary-grid .logs-card{margin-top:0;min-height:430px;display:flex;flex-direction:column;align-self:stretch;overflow:auto}.secondary-grid .logs-card .actions{margin-bottom:8px}.secondary-grid .logs-card .logs{flex:1 1 auto;height:14.4em;min-height:14.4em;resize:vertical;overflow-y:auto;overflow-x:hidden}.tags-grid{grid-template-columns:minmax(280px,1fr) minmax(0,2fr);align-items:start}.tags-grid .card{min-width:0}.tags-grid table{table-layout:fixed}.tags-grid td{overflow-wrap:anywhere}.tag-delete{display:inline;margin-left:5px;padding:2px 5px;font-size:11px}button:disabled{cursor:not-allowed;opacity:.45;background:#0f172a;color:#64748b}.history-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}.history-controls label{margin-top:0}@media(max-width:1200px){.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.secondary-grid{grid-template-columns:1fr}.secondary-grid .logs-card{min-height:300px}.goe-photo-card{min-height:360px}}@media(max-width:800px){.overview-grid,.wallbox-pair,.tags-grid{grid-template-columns:1fr}.goe-photo-card{min-height:0;flex-wrap:wrap}.goe-photo{flex-basis:170px;margin:0 auto}.tags-grid{grid-template-columns:1fr}}
-.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:12px}.resource-title{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#cbd5e1;margin-bottom:5px}.resource-bar{display:flex;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:6px;font-size:11px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}.metric-list{display:grid;gap:3px}.metric-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2ch;align-items:baseline}.metric-value{text-align:right;white-space:nowrap}.cooldown-gauge{height:8px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden;margin:5px 0 8px}.cooldown-fill{height:100%;width:0;background:#fbbf24;transition:width .25s}
+.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:12px}.resource-title{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#cbd5e1;margin-bottom:5px}.resource-bar{display:flex;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:6px;font-size:11px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}.metric-list{display:grid;gap:3px}.metric-row{display:grid;grid-template-columns:auto 1fr;gap:1ch;align-items:baseline}.metric-value{text-align:left;white-space:nowrap;font-weight:600}.sparkline{display:inline-block;vertical-align:middle;margin-left:8px}.cooldown-gauge{height:8px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden;margin:5px 0 8px}.cooldown-fill{height:100%;width:0;background:#fbbf24;transition:width .25s}
 </style></head><body>
 <div class="top"><h1>⚡ Délestage dynamique — Bonvillars <span id="mode" class="badge mode-badge err">INDISPONIBLE</span></h1></div>
 <div class="tabs">
@@ -153,7 +161,7 @@ body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;
 </div><div class="grid secondary-grid"><div id="wallbox_photos" class="wallbox-pair"></div>
 <div class="card logs-card"><h3>Journaux et traces</h3><div class="actions"><button onclick="chargerLogs()">Actualiser les journaux</button><button onclick="copierLogs()">Copier les journaux</button><button onclick="chargerTrace()">Aperçu CSV — 60 dernières lignes</button><a class="btn" href="/api/trace.csv" download="trace_bonvillars.csv">Télécharger la trace complète CSV</a></div><div id="logs_output" class="logs">En attente...</div><pre id="trace" class="logs" style="display:none"></pre></div></div>
 </section>
-<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Température du NanoPi (SoC)</h3><div id="r2s_temps" class="note metric-list">Lecture...</div><div id="r2s_cpu" class="note metric-list">Charge CPU : lecture...</div><div id="r2s_ram" class="resource-gauge"></div><div id="r2s_emmc" class="resource-gauge"></div></div><div class="grid" id="health_grid"></div></section>
+<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Température du NanoPi (SoC)</h3><div id="r2s_temps" class="note metric-list">Lecture...</div><div id="r2s_cpu" class="note metric-list">Charge CPU : lecture...</div><div id="r2s_ram" class="resource-gauge"></div><div id="r2s_emmc" class="resource-gauge"></div></div><div class="card" style="margin-bottom:12px"><h3>Représentation du réseau</h3><div id="network_diagram" style="position:relative;width:100%;min-height:400px;background:#0f172a;border:1px solid #334155;border-radius:8px;overflow:hidden"></div></div><div class="grid" id="health_grid"></div></section>
 <section id="tags" class="panel"><div class="grid tags-grid"><div class="card"><h3>Enregistrer un tag</h3><label>Serial NFC (hexadécimal)</label><input id="tag_serial" name="nfc_serial" type="text" placeholder="ex. 000000000000b1269277" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" required oninput="updateTagSaveState()"><p id="tag_scan_note" class="note">Un scan récent préremplit le serial ; vous pouvez ensuite choisir son libellé.</p><label>Libellé facultatif</label><input id="tag_label" name="nfc_label" type="text" placeholder="Voiture / utilisateur" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"><label>Mot de passe du compte delestage</label><input id="tag_password" type="password" autocomplete="current-password" required oninput="updateTagSaveState()"><div class="actions"><button id="tag_save" onclick="ajouterTag()" disabled>Enregistrer</button></div><p class="note">Le mot de passe est vérifié sur le NanoPi et n'est jamais enregistré. Tout tag enregistré peut activer l'autoconsommation sur la borne sur laquelle il est scanné.</p><h3>Tags enregistrés</h3><div id="tags_manage">Chargement...</div></div>
 <div class="card"><h3>Historique des scans NFC</h3><div class="history-controls"><div><label for="tag_history_filter">Filtrer par tag ou libellé</label><input id="tag_history_filter" placeholder="Tag ou libellé" autocomplete="off" data-bwignore="true" data-form-type="other" oninput="renderTagsHistory()"></div><div><label for="tag_history_date">Filtrer par date</label><input id="tag_history_date" type="date" onchange="renderTagsHistory()"></div><div><label for="tag_history_sort">Trier par</label><select id="tag_history_sort" onchange="renderTagsHistory()"><option value="date_desc">Date — récent d'abord</option><option value="date_asc">Date — ancien d'abord</option><option value="serial_asc">Tag — A à Z</option><option value="label_asc">Libellé — A à Z</option></select></div></div><div id="tags_history">Chargement...</div></div></div></section>
 <section id="simulation" class="panel"><div class="grid">
@@ -351,7 +359,7 @@ function renderLogs(d){const output=document.getElementById('logs_output');const
 function prefillNfcScan(d){const walls=Array.isArray(d.wallboxes)?d.wallboxes:[];let candidate=null;for(const w of walls){const serial=String(w.last_scan_serial||'').trim().toLowerCase();const at=Number(w.last_scan_at)||0;if(!serial||!at)continue;const key=serial+':'+at;if(nfcScanKeys[w.name]===key)continue;nfcScanKeys[w.name]=key;if(!candidate||at>candidate.at)candidate={name:w.name,serial,at};}if(!candidate)return;const input=document.getElementById('tag_serial');if(input){input.value=candidate.serial;updateTagSaveState();}const note=document.getElementById('tag_scan_note');if(note)note.textContent=`Scan borne ${candidate.name} à ${fmtDate(candidate.at)} : serial prérempli, choisissez maintenant son libellé.`;}
 function availablePhasesText(values){const phases=Array.isArray(values)?values:[null,null,null];return [0,1,2].map(index=>{const raw=phases[index];if(raw===null||raw===undefined||raw==='')return '--';const value=Number(raw);return Number.isFinite(value)?Math.max(0,value).toFixed(1):'--';}).join(' / ');}
 function rampText(d){const unavailable=d.envelope_unavailable===true;const title=`Tour de montée : ${d.ramp_turn||'aucun'}${unavailable?'':' · '+(d.constrained?'enveloppe générale contrainte':'enveloppe disponible')}`;const detail=unavailable?"Enveloppe générale indisponible en raison de l'indisponibilité de l'onduleur":`L1/L2/L3 : ${availablePhasesText(d.available_phases)} A`;return `${title}\n${detail}`;}
-async function maj(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json()||{};latestData=d;prefillNfcScan(d);renderGauges(d);renderWallboxPhotos(d);renderHealth(d);const mode=document.getElementById('mode');const unavailable=document.getElementById('control_unavailable');const details=document.getElementById('control_details');if(d.intro_l1===undefined){mode.style.display='inline-block';mode.textContent='INDISPONIBLE';mode.className='badge mode-badge err';unavailable.style.display='block';details.style.display='none';renderLogs(d);return;}const modeLabel=d.mode==='MODE SIMULATION'?'SIMULATION':d.mode||'ACTIF';mode.style.display='inline-block';mode.textContent=modeLabel;mode.className='badge mode-badge '+(modeLabel==='SIMULATION'?'warn':'ok');unavailable.style.display='none';details.style.display='block';document.getElementById('reason').textContent=d.reason||'';document.getElementById('ramp').textContent=rampText(d);const cycle=document.getElementById('cycle');if(cycle&&d.cycle_duration_s!==undefined&&d.cycle_duration_s!==null){cycle.textContent=`Cycle : ${d.cycle_duration_s.toFixed(2)} s / ${(d.cycle_budget_s||2).toFixed(2)} s · version ${d.version||'--'}`;cycle.className=d.cycle_late?'note err':'note';}renderLogs(d);}catch(e){}}
+async function maj(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json()||{};latestData=d;prefillNfcScan(d);renderGauges(d);renderWallboxPhotos(d);renderHealth(d);renderNetworkDiagram(d);const mode=document.getElementById('mode');const unavailable=document.getElementById('control_unavailable');const details=document.getElementById('control_details');if(d.intro_l1===undefined){mode.style.display='inline-block';mode.textContent='INDISPONIBLE';mode.className='badge mode-badge err';unavailable.style.display='block';details.style.display='none';renderLogs(d);return;}const modeLabel=d.mode==='MODE SIMULATION'?'SIMULATION':d.mode||'ACTIF';mode.style.display='inline-block';mode.textContent=modeLabel;mode.className='badge mode-badge '+(modeLabel==='SIMULATION'?'warn':'ok');unavailable.style.display='none';details.style.display='block';document.getElementById('reason').textContent=d.reason||'';document.getElementById('ramp').textContent=rampText(d);const cycle=document.getElementById('cycle');if(cycle&&d.cycle_duration_s!==undefined&&d.cycle_duration_s!==null){cycle.textContent=`Cycle : ${d.cycle_duration_s.toFixed(2)} s / ${(d.cycle_budget_s||2).toFixed(2)} s · version ${d.version||'--'}`;cycle.className=d.cycle_late?'note err':'note';}renderLogs(d);}catch(e){}}
 function renderHealth(d){
  d=d||{};
  const walls=Array.isArray(d.wallboxes)?d.wallboxes:[];
@@ -380,9 +388,45 @@ async function downloadSimulationPackAfterAuth(){const password=document.getElem
 async function simulationFetch(path){const r=await fetch(path,{headers:{Authorization:'Bearer '+simulationToken},cache:'no-store'});if(r.status===401||r.status===403){lockSimulation();throw new Error('Session dashboard expirée. Reconnectez-vous.');}return r;}
 async function refreshSimulationStatus(){if(!simulationToken)return;try{const r=await simulationFetch('/api/simulation/status');const d=await r.json();if(!r.ok)throw new Error(d.error||'Erreur');document.getElementById('simulation_status').textContent=`État : ${d.state||'IDLE'}\nIP du PC : ${d.peer_ip||'aucune'}\nReconnexion restante : ${d.grace_remaining===null||d.grace_remaining===undefined?'—':Math.ceil(d.grace_remaining)+' s'}`;}catch(e){document.getElementById('simulation_status').textContent=e.message;}}
 async function downloadSimulationPack(){try{const r=await simulationFetch('/api/simulation/pack');if(!r.ok)throw new Error('Téléchargement refusé');const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Delestage-Simulation.bat';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){document.getElementById('simulation_status').textContent=e.message;}}
-function metricRow(label,value,color){
+const _sysHistory={temps:[],cpu:[]};
+const _SYS_HISTORY_MAX=300;
+function _pushSysHistory(key,value){
+ if(value===null||value===undefined||!Number.isFinite(Number(value)))return;
+ const arr=_sysHistory[key];
+ arr.push({t:Date.now(),v:Number(value)});
+ const cutoff=Date.now()-5*60*1000;
+ while(arr.length&&arr[0].t<cutoff)arr.shift();
+ if(arr.length>_SYS_HISTORY_MAX)arr.splice(0,arr.length-_SYS_HISTORY_MAX);
+}
+function _drawSparkline(canvasId,data,color){
+ const canvas=document.getElementById(canvasId);
+ if(!canvas)return;
+ const ctx=canvas.getContext('2d');
+ const w=canvas.width,h=canvas.height;
+ ctx.clearRect(0,0,w,h);
+ if(!data||data.length<2)return;
+ const values=data.map(d=>d.v);
+ const min=Math.min(...values);
+ const max=Math.max(...values);
+ const range=max-min||1;
+ const now=Date.now();
+ const cutoff=now-5*60*1000;
+ ctx.beginPath();
+ ctx.strokeStyle=color;
+ ctx.lineWidth=1.5;
+ let started=false;
+ data.forEach(d=>{
+  if(d.t<cutoff)return;
+  const x=(d.t-cutoff)/(now-cutoff)*w;
+  const y=h-2-(d.v-min)/range*(h-4);
+  if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);
+ });
+ ctx.stroke();
+}
+function metricRow(label,value,color,sparkId){
  const style=color?' style="color:'+color+'"':'';
- return `<div class="metric-row"><span>${esc(label)}</span><span class="metric-value"${style}>${esc(value)}</span></div>`;
+ const spark=sparkId?`<canvas id="${sparkId}" class="sparkline" width="80" height="20"></canvas>`:'';
+ return `<div class="metric-row"><span>${esc(label)}</span><span class="metric-value"${style}>${esc(value)}${spark}</span></div>`;
 }
 function cpuColor(value){const number=Number(value);if(!Number.isFinite(number))return '';return number>=80?'#f87171':number>=50?'#fbbf24':'#4ade80';}
 async function majSysTemp(){
@@ -394,24 +438,98 @@ async function majSysTemp(){
   const d=await r.json();
   if(!d.temps||!d.temps.length){box.textContent='Aucune sonde exposée';}
   else{
-   box.innerHTML=d.temps.map(z=>{
+   box.innerHTML=d.temps.map((z,i)=>{
     const col=z.c>=75?'#f87171':z.c>=60?'#fbbf24':'#4ade80';
     const lbl=z.name.replace(/-thermal$/i,'').toUpperCase();
-    return metricRow(lbl,`${z.c.toFixed(1)} °C`,col);
+    _pushSysHistory('temps',z.c);
+    return metricRow(lbl,`${z.c.toFixed(1)} °C`,col,'spark_temps');
    }).join('');
+   setTimeout(()=>_drawSparkline('spark_temps',_sysHistory.temps,'#38bdf8'),0);
   }
   const cpu=document.getElementById('r2s_cpu');
   if(cpu){
    const percent=d.cpu&&d.cpu.percent!==null&&d.cpu.percent!==undefined?Number(d.cpu.percent):null;
    const valid=percent!==null&&Number.isFinite(percent);
-   cpu.innerHTML=metricRow('Charge CPU',valid?formatPercent(percent):'mesure en cours...',valid?cpuColor(percent):'');
+   if(valid)_pushSysHistory('cpu',percent);
+   cpu.innerHTML=metricRow('Charge CPU',valid?formatPercent(percent):'mesure en cours...',valid?cpuColor(percent):'','spark_cpu');
+   setTimeout(()=>_drawSparkline('spark_cpu',_sysHistory.cpu,'#fbbf24'),0);
   }
   renderResourceGauge('r2s_ram',d.ram,'RAM — occupée');
   renderResourceGauge('r2s_emmc',d.emmc,'eMMC — utilisé');
  }catch(e){box.textContent='Erreur lecture : '+e.message;}
 }
+function renderNetworkDiagram(d){
+ const container=document.getElementById('network_diagram');
+ if(!container)return;
+ const walls=Array.isArray(d.wallboxes)?d.wallboxes:[];
+ const wallA=walls.find(w=>w.name==='A');
+ const wallB=walls.find(w=>w.name==='B');
+ const healthSE=d.health_se||'INDISPONIBLE';
+ const healthCtrl=d.health_ctrl||'INDISPONIBLE';
+ const healthA=wallA&&wallA.health?wallA.health.state:'INDISPONIBLE';
+ const healthB=wallB&&wallB.health?wallB.health.state:'INDISPONIBLE';
+ const lineColor=state=>state==='HEALTHY'?'#4ade80':state==='DEGRADED'?'#fbbf24':'#f87171';
+ const connected=w=>w&&(w.car_present===true||(Number(w.car_state)>=2&&Number(w.car_state)<=4));
+ const charging=w=>{if(!w||!connected(w))return false;const off=w.setpoint&&(w.actual?Number(w.actual['337']||w.actual[337])===1:Boolean(w.setpoint.off));if(off)return false;const currents=Array.isArray(w.currents)?w.currents:[0,0,0];return w.current_valid&&currents.some(v=>Number(v)>0.2);};
+ const phases=w=>{if(!w||!w.setpoint)return 0;const actual=w.actual&&(w.actual['332']!==undefined?w.actual['332']:w.actual[332]);return actual!==undefined?Number(actual):Number(w.setpoint.phases);};
+ const carA=connected(wallA);
+ const carB=connected(wallB);
+ const chargeA=charging(wallA);
+ const chargeB=charging(wallB);
+ const phasesA=phases(wallA);
+ const phasesB=phases(wallB);
+ const img=(name,src,x,y,w,h)=>`<img src="${src}" style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;object-fit:contain;">`;
+ const label=(text,x,y,size,color)=>{const c=color||'#e2e8f0';return `<div style="position:absolute;left:${x}px;top:${y}px;font-size:${size||12}px;color:${c};font-weight:600;text-align:center;transform:translateX(-50%);white-space:nowrap;">${esc(text)}</div>`;};
+ const line=(x1,y1,x2,y2,color,width)=>`<svg style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${width||2}"/></svg>`;
+ let html='';
+ const W=container.clientWidth||800;
+ const H=400;
+ const cx=W/2;
+ html+=img('solaredge','/api/images/solaredge_se10k',20,20,60,120);
+ html+=label('Onduleur SolarEdge',50,150,11);
+ html+=img('nanopi','/api/images/nanopi_r2s',150,60,100,80);
+ html+=label('NanoPi R2S',200,150,11);
+ html+=img('tenda','/api/images/switch_tenda',150,180,120,60);
+ html+=label('Switch Tenda',210,250,11);
+ html+=img('controller','/api/images/goe_controller',320,60,100,80);
+ html+=label('Go-E Controller',370,150,11);
+ html+=img('delta','/api/images/switch_delta',500,60,100,60);
+ html+=label('Switch Delta',550,130,11);
+ const borneY=180;
+ const borneAx=cx+100;
+ const borneBx=cx+280;
+ html+=`<div style="position:absolute;left:${borneAx-40}px;top:${borneY}px;width:80px;height:120px;background:#1a1a2e;border:2px solid #334155;border-radius:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;"><div style="font-size:28px;font-weight:700;color:#e2e8f0;">A</div><div id="net_leds_A" style="display:flex;gap:3px;margin-top:8px;"></div></div>`;
+ html+=`<div style="position:absolute;left:${borneBx-40}px;top:${borneY}px;width:80px;height:120px;background:#1a1a2e;border:2px solid #334155;border-radius:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;"><div style="font-size:28px;font-weight:700;color:#e2e8f0;">B</div><div id="net_leds_B" style="display:flex;gap:3px;margin-top:8px;"></div></div>`;
+ html+=label('Borne A',borneAx,310,12);
+ html+=label('Borne B',borneBx,310,12);
+ if(carA)html+=img('teslaA','/api/images/tesla_model3',borneAx-60,340,120,60);
+ if(carB)html+=img('teslaB','/api/images/tesla_model3',borneBx-60,340,120,60);
+ const seColor=lineColor(healthSE);
+ const ctrlColor=lineColor(healthCtrl);
+ const tendaColor=lineColor(healthSE==='HEALTHY'&&healthCtrl==='HEALTHY'?'HEALTHY':'DEGRADED');
+ const deltaColor=lineColor(healthA==='HEALTHY'&&healthB==='HEALTHY'?'HEALTHY':'DEGRADED');
+ html+=line(80,80,150,210,seColor,2);
+ html+=line(200,140,200,180,ctrlColor,2);
+ html+=line(270,210,320,100,tendaColor,2);
+ html+=line(420,100,500,90,tendaColor,2);
+ html+=line(550,120,borneAx,180,deltaColor,2);
+ html+=line(550,120,borneBx,180,deltaColor,2);
+ if(carA){
+  const n=chargeA?phasesA:0;
+  for(let i=0;i<n;i++)html+=line(borneAx-10+i*10,300,borneAx-10+i*10,340,'#fbbf24',2);
+ }
+ if(carB){
+  const n=chargeB?phasesB:0;
+  for(let i=0;i<n;i++)html+=line(borneBx-10+i*10,300,borneBx-10+i*10,340,'#fbbf24',2);
+ }
+ container.innerHTML=html;
+ const ledsA=document.getElementById('net_leds_A');
+ const ledsB=document.getElementById('net_leds_B');
+ if(ledsA&&wallA){const colors=goeLedColors(wallA,Date.now());ledsA.innerHTML=colors.slice(0,6).map(c=>`<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${c};"></span>`).join('');}
+ if(ledsB&&wallB){const colors=goeLedColors(wallB,Date.now());ledsB.innerHTML=colors.slice(0,6).map(c=>`<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${c};"></span>`).join('');}
+}
 document.getElementById('logs_output').addEventListener('scroll',function(){logsFollow=this.scrollHeight-this.scrollTop-this.clientHeight<24;});
-renderGauges({});renderWallboxPhotos({});renderHealth({});renderTagsManage();renderTagsHistory();updateTagSaveState();setInterval(maj,1000);setInterval(()=>{if(latestData)renderWallboxPhotos(latestData);},100);setInterval(majSysTemp,5000);setInterval(()=>{if(simulationToken&&document.getElementById('simulation').classList.contains('active'))refreshSimulationStatus();},5000);maj();majSysTemp();chargerTags();
+renderGauges({});renderWallboxPhotos({});renderHealth({});renderTagsManage();renderTagsHistory();updateTagSaveState();setInterval(maj,1000);setInterval(()=>{if(latestData){renderWallboxPhotos(latestData);renderNetworkDiagram(latestData);}},100);setInterval(majSysTemp,5000);setInterval(()=>{if(simulationToken&&document.getElementById('simulation').classList.contains('active'))refreshSimulationStatus();},5000);maj();majSysTemp();chargerTags();
 </script></body></html>"""
 
 HISTORY_TAB = "<button class=\"tab\" onclick=\"showTab('history',this)\">Courbes</button>"
@@ -524,6 +642,24 @@ class Handler(BaseHTTPRequestHandler):
                     )
             except OSError:
                 self._json({"error": "Image Go-e Core indisponible"}, 404)
+            return
+        if path.startswith("/api/images/"):
+            name = path[len("/api/images/"):]
+            if name in IMAGE_FILES:
+                filename, content_type = IMAGE_FILES[name]
+                filepath = os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
+                try:
+                    with open(filepath, "rb") as handle:
+                        self._response(
+                            200,
+                            handle.read(),
+                            content_type,
+                            {"Cache-Control": "public, max-age=86400"},
+                        )
+                except OSError:
+                    self._json({"error": "Image indisponible"}, 404)
+                return
+            self._json({"error": "Image inconnue"}, 404)
             return
         if path == "/api/tags":
             try:
