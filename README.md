@@ -90,24 +90,31 @@ Les décisions utilisent un timestamp monotone passé explicitement à `allocate
 
 Le dépôt GitHub ne nécessite pas l'application GitHub sur le PC. Le script peut télécharger les fichiers de production et la photo depuis la branche, puis sauvegarder le NanoPi avant toute écriture distante.
 
-Télécharger `Deploy-Delestage.ps1` depuis la page **Files changed** de la pull request et l'enregistrer dans `Downloads`, puis exécuter :
+Pour déployer une branche de pull request, utiliser deux commandes indépendantes, chacune complète et autonome. Ne pas coller ces commandes dans bash et ne pas les fractionner en plusieurs lignes dont les variables devraient persister d'une commande à l'autre.
+
+### 1. Sauvegarde puis déploiement
+
+Remplacer `<COMMIT_COMPLET>` par le hash complet du commit à déployer et `<BRANCHE_A_DEPLOLDER>` par la branche exacte de la pull request, puis exécuter cette unique ligne dans Windows PowerShell :
 
 ```powershell
-Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
-& "$env:USERPROFILE\Downloads\Deploy-Delestage.ps1"
+$ErrorActionPreference='Stop'; $m="$env:TEMP\Deploy-Delestage.ps1"; Remove-Item $m -Force -ErrorAction SilentlyContinue; Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Oscar7601/delestage/<COMMIT_COMPLET>/Deploy-Delestage.ps1" -UseBasicParsing -OutFile $m; Unblock-File -Path $m; powershell -NoProfile -ExecutionPolicy RemoteSigned -File $m -SourceRef "<BRANCHE_A_DEPLOLDER>"
 ```
 
-Pour télécharger et exécuter le script en une seule ligne, sans application GitHub :
+Le script sauvegarde automatiquement le NanoPi avant de déployer les fichiers. Il ne redémarre aucun service par défaut. Le hash dans l'URL fixe le script téléchargé, mais les fichiers de production sont ensuite téléchargés depuis `-SourceRef` : cette branche doit donc avoir pour tête le commit que l'on veut déployer. Ne pas mélanger un hash ancien avec une branche différente.
+
+### 2. Redémarrage et vérification des services
+
+Exécuter séparément cette unique ligne dans le même Windows PowerShell :
 
 ```powershell
-$url = "https://raw.githubusercontent.com/Oscar7601/delestage/refs/heads/vibe/v4-demandes-voiture-fea392/Deploy-Delestage.ps1"; $script = "$env:TEMP\Deploy-Delestage.ps1"; Invoke-WebRequest -Uri $url -UseBasicParsing -OutFile $script; Unblock-File -Path $script; powershell -NoProfile -ExecutionPolicy RemoteSigned -File $script -SourceRef "vibe/v4-demandes-voiture-fea392"; ssh -t delestage@192.168.50.1 'sudo systemctl restart delestage.service dashboard.service && systemctl is-active delestage.service dashboard.service'
+ssh -t delestage@192.168.50.1 'sudo systemctl restart delestage.service dashboard.service && systemctl is-active delestage.service dashboard.service'
 ```
 
-Le script utilise par défaut :
+Les valeurs par défaut du script sont :
 
 - SSH : `delestage@192.168.50.1` ;
 - sauvegarde : `%USERPROFILE%\Desktop\NanoPi_Backup\sauvegarde_AAAAMMJJ_HHMMSS` ;
-- source GitHub : branche `vibe/v4-demandes-voiture-fea392`.
+- source GitHub : la branche explicitement passée avec `-SourceRef`, sans supposer une ancienne branche par défaut.
 
 Les mots de passe SSH sont demandés par OpenSSH ; aucun mot de passe n'est enregistré dans le script. La sauvegarde contient `/opt/delestage`, `/dev/shm` et les configurations systemd du dashboard et du contrôleur, avec `manifest.csv` et l'archive `nano_backup.tar.gz`. Les traces et les fichiers d'état volatils en cours d'écriture sont exclus de l'archive pour éviter une erreur `tar` pendant la sauvegarde. Le script crée aussi `/etc/systemd/system/dashboard.service.d/zz-tags.conf` et `/etc/systemd/system/delestage.service.d/zz-tags.conf` avec `ReadWritePaths=/opt/delestage` pour permettre l'enregistrement et l’historique des tags sur les deux services ; le redémarrage reste dans la commande SSH séparée.
 
