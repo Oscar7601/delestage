@@ -67,7 +67,7 @@ New-Item -ItemType Directory -Path $backupFiles -Force | Out-Null
 New-Item -ItemType Directory -Path $stageTarget -Force | Out-Null
 
 Write-Host "1/6 Sauvegarde distante de /opt/delestage et /dev/shm..."
-$remoteBackupCommand = "cd / && tar -czf $remoteBackup --exclude='dev/shm/trace*' --exclude='dev/shm/etat_temps_reel.json' --exclude='dev/shm/delestage_simulation_session.json' opt/delestage dev/shm etc/systemd/system/dashboard.service etc/systemd/system/dashboard.service.d etc/systemd/system/delestage.service" + ' $(if [ -d etc/systemd/system/delestage.service.d ]; then echo etc/systemd/system/delestage.service.d; fi)'
+$remoteBackupCommand = "cd / && tar -czf $remoteBackup --exclude='dev/shm/trace*' --exclude='dev/shm/delestage_detected_*' --exclude='dev/shm/etat_temps_reel.json' --exclude='dev/shm/delestage_simulation_session.json' opt/delestage dev/shm etc/systemd/system/dashboard.service etc/systemd/system/dashboard.service.d etc/systemd/system/delestage.service" + ' $(if [ -d etc/systemd/system/delestage.service.d ]; then echo etc/systemd/system/delestage.service.d; fi)'
 Invoke-Checked -FilePath "ssh" -Arguments @("${NanoUser}@${NanoHost}", $remoteBackupCommand)
 Invoke-Checked -FilePath "scp" -Arguments @("${NanoUser}@${NanoHost}:$remoteBackup", $localBackup)
 & ssh "${NanoUser}@${NanoHost}" "rm -f $remoteBackup"

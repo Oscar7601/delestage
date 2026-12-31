@@ -49,6 +49,21 @@ class FakeClient:
         self.connected = False
 
 
+class FailingClient(FakeClient):
+    def connect(self):
+        self.connected = False
+        return False
+
+    def read_holding_registers(self, address, count=1, slave=1):
+        raise OSError("borne absente")
+
+    def read_input_registers(self, address, count=1, slave=1):
+        raise OSError("borne absente")
+
+    def write_registers(self, address, values, slave=1):
+        raise OSError("borne absente")
+
+
 class TagStoreTests(unittest.TestCase):
     def test_add_touch_delete_and_corruption_guard(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -87,6 +102,15 @@ class TagStoreTests(unittest.TestCase):
 
 @unittest.skipIf(app is None, "pymodbus non installé")
 class IntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.detection_directory = tempfile.TemporaryDirectory()
+        self.detection_patch = mock.patch.object(app, "DETECTION_DIR", self.detection_directory.name)
+        self.detection_patch.start()
+
+    def tearDown(self):
+        self.detection_patch.stop()
+        self.detection_directory.cleanup()
+
     def test_wallbox_current_mapping_is_l1_l2_l3(self):
         client = FakeClient()
         client.input_values[100] = [2]
@@ -215,6 +239,44 @@ class IntegrationTests(unittest.TestCase):
         state = c.WallboxState("A", car_state=2)
         self.assertFalse(app.force_off_and_verify(client, state, 11.0))
         self.assertEqual(client.registers[app.REG_GOE_FORCE_STATE], app.FORCE_OFF)
+
+    def test_detection_marker_is_restored_for_new_state(self):
+        app.mark_wallbox_detected("A")
+        self.assertTrue(app.wallbox_was_detected("A"))
+        self.assertFalse(app.wallbox_was_detected("B"))
+
+    def test_simulation_ignores_wallbox_never_detected(self):
+        states = {"A": c.WallboxState("A"), "B": c.WallboxState("B")}
+        clients = {"A": FailingClient(), "B": FailingClient()}
+        results = app.verify_simulation_wallboxes(clients, states, 10.0)
+        self.assertEqual(results, {"A": True, "B": True})
+        self.assertFalse(any(state.detected_since_boot for state in states.values()))
+        self.assertEqual(clients["A"].writes, [])
+        self.assertEqual(clients["B"].writes, [])
+
+    def test_simulation_detects_then_verifies_wallbox_off(self):
+        states = {"A": c.WallboxState("A"), "B": c.WallboxState("B")}
+        wall_a = FakeClient()
+        wall_a.input_values[100] = [2]
+        clients = {"A": wall_a, "B": FailingClient()}
+        results = app.verify_simulation_wallboxes(clients, states, 10.0)
+        self.assertEqual(results, {"A": True, "B": True})
+        self.assertTrue(states["A"].detected_since_boot)
+        self.assertEqual(wall_a.registers[app.REG_GOE_FORCE_STATE], app.FORCE_OFF)
+        self.assertEqual(clients["B"].writes, [])
+
+    def test_simulation_rejects_detected_wallbox_when_off_cannot_be_verified(self):
+        states = {
+            "A": c.WallboxState("A", detected_since_boot=True),
+            "B": c.WallboxState("B"),
+        }
+        wall_a = FakeClient()
+        wall_a.input_values[100] = [2]
+        wall_a.input_values[114] = [0, 60, 0, 0, 0, 0]
+        clients = {"A": wall_a, "B": FailingClient()}
+        results = app.verify_simulation_wallboxes(clients, states, 10.0)
+        self.assertFalse(results["A"])
+        self.assertTrue(results["B"])
 
     def test_simulation_allocation_limits_delivered_current_to_vehicle_request(self):
         states = {"A": c.WallboxState("A", car_state=2), "B": c.WallboxState("B", car_state=1)}
@@ -716,6 +778,50 @@ class IntegrationTests(unittest.TestCase):
         for client in (wall_a, wall_b):
             self.assertNotIn(app.REG_GOE_AMP_SET, [address for address, values in client.writes])
             self.assertNotIn(app.REG_GOE_PHASE_MODE, [address for address, values in client.writes])
+
+    def test_main_allows_simulation_when_no_equipment_was_detected(self):
+        class FakeSession:
+            def __init__(self):
+                self.state = "START_REQUESTED"
+                self.acknowledged = 0
+                self.payload = {
+                    "intro": [0, 0, 0],
+                    "appt_a": [0, 0, 0],
+                    "appt_b": [0, 0, 0],
+                    "car": {"A": 2, "B": 1},
+                    "phases": {"A": 3, "B": 3},
+                    "request": {"A": 6, "B": 0},
+                }
+
+            def controller_snapshot(self, now):
+                return {"state": self.state, "session_id": "session", "payload": self.payload}
+
+            def acknowledge_start(self, session_id, now):
+                self.acknowledged += 1
+                self.state = "ACTIVE"
+
+        session = FakeSession()
+        clients = [FailingClient() for _ in range(4)]
+        published = []
+
+        def stop_after_simulation(_seconds):
+            raise KeyboardInterrupt
+
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(app, "MODE_SIMU", False), \
+                mock.patch.object(app, "SimulationPackManager", return_value=session), \
+                mock.patch.object(app, "ModbusTcpClient", side_effect=clients), \
+                mock.patch.object(app, "TRACE_DIR", directory), \
+                mock.patch.object(app, "TRACE_COURANTE", os.path.join(directory, "trace.csv")), \
+                mock.patch.object(app, "STATE_FILE", os.path.join(directory, "state.json")), \
+                mock.patch.object(app, "TAGS_FILE", os.path.join(directory, "tags.json")), \
+                mock.patch.object(app, "atomic_json", side_effect=lambda path, value: published.append(value)), \
+                mock.patch.object(app.time, "sleep", side_effect=stop_after_simulation):
+            app.main()
+        self.assertEqual(session.acknowledged, 1)
+        self.assertEqual(published[0]["mode"], "SIMULATION")
+        for client in clients:
+            self.assertEqual(client.writes, [])
 
     def test_wallbox_dashboard_exposes_cooldown_remaining(self):
         state = c.WallboxState("A", phase_cooldown_until=180.0, phase_switch_ready=False)

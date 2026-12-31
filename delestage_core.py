@@ -121,6 +121,7 @@ class WallboxState:
     phase_forbidden_signature: object = None
     phase_history: list = field(default_factory=list)
     initialized: bool = False
+    detected_since_boot: bool = False
     resync: bool = True
     last_written: object = None
     control_inhibited: bool = False

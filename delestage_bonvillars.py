@@ -88,6 +88,7 @@ TRACE_DIR = os.environ.get("DELESTAGE_TRACE_DIR", "/dev/shm")
 TRACE_COURANTE = os.path.join(TRACE_DIR, "trace_courante.csv")
 STATE_FILE = os.environ.get("DELESTAGE_STATE", "/dev/shm/etat_temps_reel.json")
 SIMULATION_STATE_FILE = os.environ.get("DELESTAGE_SIMULATION_STATE", "/dev/shm/delestage_simulation_session.json")
+DETECTION_DIR = os.environ.get("DELESTAGE_DETECTION_DIR", "/dev/shm")
 SIMULATION_GRACE_S = 120.0
 TAGS_FILE = os.environ.get("DELESTAGE_TAGS", "/opt/delestage/tags.json")
 TRACE_ARCHIVES_MAX = 72
@@ -104,6 +105,23 @@ TRACE_HEADER = [
 
 DASH_LOGS = collections.deque(maxlen=300)
 HTTP_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def detection_marker(name):
+    return os.path.join(DETECTION_DIR, "delestage_detected_%s" % name.lower())
+
+
+def wallbox_was_detected(name):
+    try:
+        return os.path.exists(detection_marker(name))
+    except OSError:
+        return False
+
+
+def mark_wallbox_detected(name):
+    os.makedirs(DETECTION_DIR, exist_ok=True)
+    with open(detection_marker(name), "w", encoding="ascii") as handle:
+        handle.write("1\n")
 
 
 class DashLogHandler(logging.Handler):
@@ -309,6 +327,12 @@ def read_wallbox(client, state, now, full=True):
         car_state = int(lire_input(client, REG_GOE_CAR_STATE, count=1)[0])
         state.car_state = car_state
         state.last_car_read = now
+        if not state.detected_since_boot:
+            state.detected_since_boot = True
+            try:
+                mark_wallbox_detected(state.name)
+            except OSError as exc:
+                logging.warning("Détection de la borne %s non persistée : %s", state.name, exc)
         state.actual["car_state"] = car_state
         if not full:
             state.current_valid = False
@@ -701,6 +725,20 @@ def force_off_and_verify(client, state, now):
     return verified
 
 
+def verify_simulation_wallboxes(clients, states, now):
+    results = {}
+    for name in ("A", "B"):
+        state = states[name]
+        if not state.detected_since_boot:
+            read_wallbox(clients[name], state, now, full=False)
+        results[name] = (
+            force_off_and_verify(clients[name], state, now)
+            if state.detected_since_boot
+            else True
+        )
+    return results
+
+
 def recover_wallbox(client, state, now):
     state.control_inhibited = True
     state.simulated = False
@@ -1047,7 +1085,8 @@ def main():
         "B": ModbusTcpClient(IP_WALLBOX_B, port=PORT_WB_B, timeout=TIMEOUT_MODBUS_S),
     }
     states = {"A": WallboxState("A"), "B": WallboxState("B")}
-    for state in states.values():
+    for name, state in states.items():
+        state.detected_since_boot = wallbox_was_detected(name)
         state.resync = True
     health_se = Health()
     health_ctrl = Health()
@@ -1135,11 +1174,8 @@ def main():
             )
             if needs_confirmation:
                 handled = True
-                measurements, intro_ok, ctrl_ok = read_real(read_walls=True)
-                verified = {
-                    name: force_off_and_verify(clients[name], states[name], now)
-                    for name in ("A", "B")
-                }
+                measurements = Measurements()
+                verified = verify_simulation_wallboxes(clients, states, now)
                 payload_ready = simulation_measurements(session.get("payload") or {}).intro_valid
                 if all(verified.values()) and payload_ready:
                     try:
@@ -1149,7 +1185,7 @@ def main():
                     else:
                         simulation_confirmed = True
                         recovery_active = False
-                        logging.info("Simulation confirmée après vérification Off des deux bornes")
+                        logging.info("Simulation confirmée : Off vérifié pour les bornes détectées")
                         session = session_manager.controller_snapshot(wall_now)
                         session_state = session.get("state", "IDLE")
                         handled = False
