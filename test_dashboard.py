@@ -154,7 +154,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("WAN", text)
         self.assertIn("LAN", text)
         self.assertIn("roundedPath", text)
-        self.assertIn("max-height:calc(100vh - 190px)", text)
+        self.assertIn("max-height:calc(100vh - 440px)", text)
         self.assertIn("viewBox", text)
         self.assertIn("data-photo-cooldown", text)
         self.assertIn("En attente branchement VE", text)
