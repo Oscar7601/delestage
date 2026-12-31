@@ -683,6 +683,8 @@ class IntegrationTests(unittest.TestCase):
         self.assertTrue(dashboard["cycle_late"])
         self.assertEqual(dashboard["available_phases"], [48.0, 48.0, 48.0])
         self.assertFalse(dashboard["envelope_unavailable"])
+        self.assertFalse(dashboard["network_real"]["simulated"])
+        self.assertIsNone(dashboard["network_simulated"])
         self.assertEqual(states["A"].as_dict(10.0)["power_kw"], 0.0)
         states["A"].currents = [6.0, 0.0, 0.0]
         self.assertEqual(states["A"].as_dict(10.0)["power_kw"], 1.38)
@@ -715,6 +717,56 @@ class IntegrationTests(unittest.TestCase):
         self.assertIsNone(dashboard["available_phases"])
         self.assertTrue(dashboard["envelope_unavailable"])
 
+    def test_real_sampler_is_read_only_and_does_not_record_detection(self):
+        clients = {name: FakeClient() for name in ("se", "ctrl", "A", "B")}
+        clients["A"].input_values[100] = [2]
+        clients["A"].input_values[114] = [0, 60, 0, 0, 0, 0]
+        sampler = app.RealNetworkSampler(lambda: clients)
+        stop_event = mock.Mock()
+        stop_event.is_set.return_value = False
+        sampler._generation = 1
+        with mock.patch.object(app, "mark_wallbox_detected") as marker:
+            sampler._poll(clients, stop_event, 1)
+        snapshot = sampler.snapshot()
+        self.assertIsNotNone(snapshot)
+        self.assertFalse(snapshot["simulated"])
+        self.assertEqual(snapshot["wallboxes"][0]["car_state"], 2)
+        self.assertEqual(snapshot["wallboxes"][0]["currents"], [6.0, 0.0, 0.0])
+        marker.assert_not_called()
+        for client in clients.values():
+            self.assertEqual(client.writes, [])
+        sampler._snapshot = None
+        sampler._generation = 2
+        sampler._poll(clients, stop_event, 1)
+        self.assertIsNone(sampler.snapshot())
+
+    def test_dashboard_keeps_real_and_simulated_network_snapshots(self):
+        states = {
+            "A": c.WallboxState("A", car_state=2, simulated=True),
+            "B": c.WallboxState("B", car_state=1, simulated=True),
+        }
+        measurements = c.Measurements([1, 2, 3], [4, 5, 6], [7, 8, 9], True, True)
+        allocation = c.allocate(states, measurements, now=10.0)
+        real_network = {
+            "mode": "ACTIF",
+            "health_se": c.OFFLINE,
+            "wallboxes": [{"name": "A", "car_state": 1}],
+        }
+        simulated_network = {
+            "mode": "SIMULATION",
+            "health_se": app.SIMULATION_HEALTH,
+            "wallboxes": [{"name": "A", "car_state": 2}],
+        }
+        dashboard = app.dashboard_state(
+            states, measurements, allocation, True, True, 10.0, "SIMULATION",
+            real_network=real_network, simulated_network=simulated_network,
+        )
+        self.assertIs(dashboard["network_real"], real_network)
+        self.assertIs(dashboard["network_simulated"], simulated_network)
+        self.assertEqual(dashboard["network_real"]["health_se"], c.OFFLINE)
+        self.assertEqual(dashboard["network_simulated"]["wallboxes"][0]["car_state"], 2)
+        self.assertEqual(dashboard["wallboxes"][0]["health"]["state"], app.SIMULATION_HEALTH)
+
     def test_main_confirms_simulation_only_after_off_verification(self):
         class FakeSession:
             def __init__(self):
@@ -746,6 +798,7 @@ class IntegrationTests(unittest.TestCase):
         ctrl = FakeClient()
         wall_a = FakeClient()
         wall_b = FakeClient()
+        sampler_clients = [FakeClient() for _ in range(4)]
         for client in (wall_a, wall_b):
             client.input_values[100] = [2]
         published = []
@@ -759,7 +812,7 @@ class IntegrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(app, "MODE_SIMU", False), \
                 mock.patch.object(app, "SimulationPackManager", return_value=session), \
-                mock.patch.object(app, "ModbusTcpClient", side_effect=[se, ctrl, wall_a, wall_b]), \
+                mock.patch.object(app, "ModbusTcpClient", side_effect=[se, ctrl, wall_a, wall_b] + sampler_clients), \
                 mock.patch.object(app, "TRACE_DIR", directory), \
                 mock.patch.object(app, "TRACE_COURANTE", os.path.join(directory, "trace.csv")), \
                 mock.patch.object(app, "STATE_FILE", os.path.join(directory, "state.json")), \
@@ -801,7 +854,7 @@ class IntegrationTests(unittest.TestCase):
                 self.state = "ACTIVE"
 
         session = FakeSession()
-        clients = [FailingClient() for _ in range(4)]
+        clients = [FailingClient() for _ in range(8)]
         published = []
 
         def stop_after_simulation(_seconds):

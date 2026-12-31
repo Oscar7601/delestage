@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import collections
+import copy
 import csv
 import gzip
 import json
@@ -90,6 +91,7 @@ STATE_FILE = os.environ.get("DELESTAGE_STATE", "/dev/shm/etat_temps_reel.json")
 SIMULATION_STATE_FILE = os.environ.get("DELESTAGE_SIMULATION_STATE", "/dev/shm/delestage_simulation_session.json")
 DETECTION_DIR = os.environ.get("DELESTAGE_DETECTION_DIR", "/dev/shm")
 SIMULATION_GRACE_S = 120.0
+REAL_SAMPLER_POLL_S = 5.0
 TAGS_FILE = os.environ.get("DELESTAGE_TAGS", "/opt/delestage/tags.json")
 TRACE_ARCHIVES_MAX = 72
 TRACE_HEADER = [
@@ -267,7 +269,7 @@ def setpoint_key(setpoint):
     return (setpoint.phases, setpoint.amp, int(setpoint.off))
 
 
-def read_inverter(client, health, now):
+def read_inverter(client, health, now, quiet=False):
     try:
         values = lire_holding(client, REG_SE_METER_I_L1, count=4)
         factor = 10.0 ** to_int16(values[3])
@@ -277,11 +279,12 @@ def read_inverter(client, health, now):
     except Exception as exc:
         health.read_error(exc)
         client.close()
-        logging.warning("Onduleur indisponible : %s", exc)
+        if not quiet:
+            logging.warning("Onduleur indisponible : %s", exc)
         return [0.0, 0.0, 0.0], False
 
 
-def read_controller(client, health, now):
+def read_controller(client, health, now, quiet=False):
     try:
         values = lire_input(client, REG_CTRL_SENSORS, count=12)
         currents = [
@@ -295,7 +298,8 @@ def read_controller(client, health, now):
     except Exception as exc:
         health.read_error(exc)
         client.close()
-        logging.warning("go-e Controller indisponible : %s", exc)
+        if not quiet:
+            logging.warning("go-e Controller indisponible : %s", exc)
         return [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], False
 
 
@@ -308,7 +312,7 @@ def wallbox_needs_full_read(state, now):
     )
 
 
-def read_wallbox(client, state, now, full=True):
+def read_wallbox(client, state, now, full=True, record_detection=True, quiet=False):
     was_simulated = state.simulated
     state.simulated = False
     state.requested_current = None
@@ -327,7 +331,7 @@ def read_wallbox(client, state, now, full=True):
         car_state = int(lire_input(client, REG_GOE_CAR_STATE, count=1)[0])
         state.car_state = car_state
         state.last_car_read = now
-        if not state.detected_since_boot:
+        if not state.detected_since_boot and record_detection:
             state.detected_since_boot = True
             try:
                 mark_wallbox_detected(state.name)
@@ -376,7 +380,8 @@ def read_wallbox(client, state, now, full=True):
         state.current_valid = False
         state.health.read_error(exc)
         client.close()
-        logging.warning("Borne %s illisible : %s", state.name, exc)
+        if not quiet:
+            logging.warning("Borne %s illisible : %s", state.name, exc)
         return False
 
 
@@ -967,13 +972,138 @@ def simulation_health_detail():
     }
 
 
-def dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mode_label, health_se=None, health_ctrl=None, cycle_duration=None):
+class RealNetworkSampler:
+    def __init__(self, client_factory, poll_interval=REAL_SAMPLER_POLL_S):
+        self.client_factory = client_factory
+        self.poll_interval = poll_interval
+        self.states = {"A": WallboxState("A"), "B": WallboxState("B")}
+        self.health_se = Health()
+        self.health_ctrl = Health()
+        self._lock = threading.Lock()
+        self._generation = 0
+        self._stop_event = None
+        self._thread = None
+        self._snapshot = None
+
+    def start(self):
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._generation += 1
+            self._snapshot = None
+            generation = self._generation
+            stop_event = threading.Event()
+            self._stop_event = stop_event
+            thread = threading.Thread(
+                target=self._run,
+                args=(stop_event, generation),
+                name="delestage-real-sampler",
+                daemon=True,
+            )
+            self._thread = thread
+            thread.start()
+
+    def stop(self):
+        with self._lock:
+            self._generation += 1
+            stop_event = self._stop_event
+            self._stop_event = None
+            self._thread = None
+            self._snapshot = None
+        if stop_event is not None:
+            stop_event.set()
+
+    def snapshot(self):
+        with self._lock:
+            return copy.deepcopy(self._snapshot)
+
+    def _run(self, stop_event, generation):
+        clients = None
+        try:
+            if stop_event.is_set():
+                return
+            clients = self.client_factory()
+            while not stop_event.is_set():
+                try:
+                    self._poll(clients, stop_event, generation)
+                except Exception as exc:
+                    logging.warning("Échantillonnage réel impossible : %s", exc)
+                stop_event.wait(self.poll_interval)
+        except Exception as exc:
+            logging.warning("Échantillonneur réel arrêté : %s", exc)
+        finally:
+            if clients is not None:
+                for client in clients.values():
+                    try:
+                        client.close()
+                    except Exception:
+                        pass
+
+    def _poll(self, clients, stop_event, generation):
+        if stop_event.is_set():
+            return
+        now = time.monotonic()
+        _, intro_ok = read_inverter(clients["se"], self.health_se, now, quiet=True)
+        _, _, ctrl_ok = read_controller(clients["ctrl"], self.health_ctrl, now, quiet=True)
+        for name in ("A", "B"):
+            if stop_event.is_set():
+                return
+            read_wallbox(
+                clients[name],
+                self.states[name],
+                now,
+                full=True,
+                record_detection=False,
+                quiet=True,
+            )
+        snapshot = network_snapshot(
+            self.states,
+            now,
+            "ACTIF",
+            self.health_se,
+            self.health_ctrl,
+            intro_ok=intro_ok,
+            ctrl_ok=ctrl_ok,
+        )
+        with self._lock:
+            if generation == self._generation and not stop_event.is_set():
+                self._snapshot = snapshot
+
+
+def network_snapshot(states, now, mode_label, health_se=None, health_ctrl=None,
+                     intro_ok=False, ctrl_ok=False, simulated=False):
+    wallboxes = [states[name].as_dict(now) for name in ("A", "B")]
+    if simulated:
+        for wallbox in wallboxes:
+            wallbox["health"] = simulation_health_detail()
+    health_se_state = SIMULATION_HEALTH if simulated else (
+        health_se.state(now) if health_se else ("HEALTHY" if intro_ok else "DEGRADED")
+    )
+    health_ctrl_state = SIMULATION_HEALTH if simulated else (
+        health_ctrl.state(now) if health_ctrl else ("HEALTHY" if ctrl_ok else "DEGRADED")
+    )
+    return {
+        "mode": mode_label,
+        "wallboxes": wallboxes,
+        "health_se": health_se_state,
+        "health_ctrl": health_ctrl_state,
+        "health_se_detail": simulation_health_detail() if simulated else (health_se.as_dict(now) if health_se else None),
+        "health_ctrl_detail": simulation_health_detail() if simulated else (health_ctrl.as_dict(now) if health_ctrl else None),
+        "health_nano": "HEALTHY",
+        "health_tenda": "HEALTHY",
+        "health_delta": "HEALTHY",
+        "simulated": simulated,
+        "captured_at": time.time(),
+    }
+
+
+def dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mode_label, health_se=None, health_ctrl=None, cycle_duration=None, real_network=None, simulated_network=None):
     simulation = mode_label in ("SIMULATION", "MODE SIMULATION")
     wallboxes = [states[name].as_dict(now) for name in ("A", "B")]
     if simulation:
         for wallbox in wallboxes:
             wallbox["health"] = simulation_health_detail()
-    return {
+    result = {
         "version": VERSION,
         "mode": mode_label,
         "cycle_duration_s": round(cycle_duration, 3) if cycle_duration is not None else None,
@@ -1009,6 +1139,19 @@ def dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mo
         "fallback": allocation.fallback,
         "logs": list(DASH_LOGS),
     }
+    if real_network is None and not simulation:
+        real_network = network_snapshot(
+            states, now, mode_label, health_se, health_ctrl,
+            intro_ok=intro_ok, ctrl_ok=ctrl_ok,
+        )
+    if simulated_network is None and simulation:
+        simulated_network = network_snapshot(
+            states, now, mode_label, health_se, health_ctrl,
+            intro_ok=intro_ok, ctrl_ok=ctrl_ok, simulated=True,
+        )
+    result["network_real"] = real_network
+    result["network_simulated"] = simulated_network
+    return result
 
 
 def trace_row(mode_label, measurements, states, allocation, now, health_se=None, health_ctrl=None, cycle_duration=None):
@@ -1090,6 +1233,12 @@ def main():
         state.resync = True
     health_se = Health()
     health_ctrl = Health()
+    real_sampler = RealNetworkSampler(lambda: {
+        "se": ModbusTcpClient(IP_SOLAREDGE, port=PORT_SOLAREDGE, timeout=TIMEOUT_MODBUS_S),
+        "ctrl": ModbusTcpClient(IP_GOE_CTRL, port=PORT_CTRL, timeout=TIMEOUT_MODBUS_S),
+        "A": ModbusTcpClient(IP_WALLBOX_A, port=PORT_WB_A, timeout=TIMEOUT_MODBUS_S),
+        "B": ModbusTcpClient(IP_WALLBOX_B, port=PORT_WB_B, timeout=TIMEOUT_MODBUS_S),
+    })
     session_manager = SimulationPackManager(
         state_file=SIMULATION_STATE_FILE,
         pack_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "simulation_client.py"),
@@ -1160,6 +1309,9 @@ def main():
                 logging.warning("Session de simulation illisible, reprise sûre : %s", exc)
                 session = {"state": "RECOVERY", "payload": {}}
             session_state = session.get("state", "IDLE")
+            simulation_session_active = MODE_SIMU or (simulation_confirmed and session_state in ("ACTIVE", "GRACE"))
+            if not simulation_session_active:
+                real_sampler.stop()
             decision_now = now
             state_now = now
             handled = False
@@ -1304,11 +1456,32 @@ def main():
                     else:
                         state.setpoint = previous
                         state.resync = True
+            simulation_active = mode_label == "SIMULATION" and (
+                MODE_SIMU
+                or (simulation_confirmed and session_state in ("ACTIVE", "GRACE"))
+            )
+            if simulation_active:
+                try:
+                    real_sampler.start()
+                except Exception as exc:
+                    logging.warning("Démarrage de l'échantillonnage réel impossible : %s", exc)
             if allocation.ramp_turn is not None:
                 previous_turn = allocation.ramp_turn
             cycle_duration = time.monotonic() - now
             try:
-                atomic_json(STATE_FILE, dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, state_now, mode_label, health_se, health_ctrl, cycle_duration))
+                real_network = real_sampler.snapshot() if simulation_active else None
+                simulated_network = None
+                if simulation_active:
+                    simulated_network = network_snapshot(
+                        states, state_now, mode_label, health_se, health_ctrl,
+                        intro_ok=intro_ok, ctrl_ok=ctrl_ok, simulated=True,
+                    )
+                published = dashboard_state(
+                    states, measurements, allocation, intro_ok, ctrl_ok,
+                    state_now, mode_label, health_se, health_ctrl, cycle_duration,
+                    real_network=real_network, simulated_network=simulated_network,
+                )
+                atomic_json(STATE_FILE, published)
             except Exception as exc:
                 logging.warning("Publication dashboard impossible : %s", exc)
             if trace is not None:
@@ -1326,6 +1499,7 @@ def main():
     except KeyboardInterrupt:
         logging.info("Arrêt demandé")
     finally:
+        real_sampler.stop()
         for client in clients.values():
             client.close()
 

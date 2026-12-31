@@ -387,6 +387,20 @@ class DashboardTests(unittest.TestCase):
             "cpuColor(ramPercent)",
             "cpuColor(emmcPercent)",
             "viewBox:'10 0 380 600'",
+            'id="network_view_toggle"',
+            'id="network_view_label"',
+            "affichage état réel",
+            "affichage état simulé",
+            "function toggleNetworkView()",
+            "network_real",
+            "network_simulated",
+            "renderNetworkSelection",
+            "État réel — lectures périodiques.",
+            "État réel en attente de la première lecture périodique.",
+            "wallbox-offline",
+            "wallboxOffline",
+            "realOffline",
+            "dominant-baseline=\"central\"",
         ):
             self.assertIn(fragment, text)
 
