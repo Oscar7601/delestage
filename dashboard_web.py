@@ -609,23 +609,25 @@ function renderNetworkDiagram(d){
   ]
 };
 const nanoItem=layout.images.find(item=>item.src==='/api/images/nanopi_r2s');
-const portY=nanoItem.y+nanoItem.h+18;
-const wanX=nanoItem.x+nanoItem.w*0.625;
-const lanX=nanoItem.x+nanoItem.w*0.875;
+const portY=nanoItem.y+nanoItem.h*0.88;
+const exitY=compact?nanoItem.y+nanoItem.h+8:nanoItem.y+nanoItem.h+35;
+const portShift=nanoItem.w*0.05;
+const wanX=nanoItem.x+nanoItem.w*0.625+portShift;
+const lanX=nanoItem.x+nanoItem.w*0.875+portShift;
 nanoItem.ports=[{label:'WAN',x:wanX,y:portY},{label:'LAN',x:lanX,y:portY}];
 const nanoLink=layout.links.find(link=>link.id==='nanoTenda');
 nanoLink.points[0]=[wanX,portY+4];
 if(nanoLink.points.length>2){
- nanoLink.points[1]=[wanX,portY+20];
- nanoLink.points[nanoLink.points.length-2][1]=portY+20;
+ nanoLink.points[1]=[wanX,exitY];
+ nanoLink.points[nanoLink.points.length-2][1]=exitY;
 }else{
  const tendaItem=layout.images.find(item=>item.src==='/api/images/switch_tenda');
  const entryX=tendaItem.x+tendaItem.w*0.65;
- nanoLink.points=[[wanX,portY+4],[wanX,portY+8],[entryX,portY+8],[entryX,tendaItem.y]];
+ nanoLink.points=[[wanX,portY+4],[wanX,exitY],[entryX,exitY],[entryX,tendaItem.y]];
 }
 const seLink=layout.links.find(link=>link.id==='seNano');
-seLink.points[seLink.points.length-3][1]=portY+12;
-seLink.points[seLink.points.length-2]=[lanX,portY+12];
+seLink.points[seLink.points.length-3][1]=exitY;
+seLink.points[seLink.points.length-2]=[lanX,exitY];
 seLink.points[seLink.points.length-1]=[lanX,portY+4];
 function roundedPath(points,radius){
  const clean=points.filter((point,index)=>index===0||point[0]!==points[index-1][0]||point[1]!==points[index-1][1]);
