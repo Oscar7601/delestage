@@ -288,9 +288,7 @@ function renderWallboxPhotos(d){
   statusElement.className=`badge ${status.cls}`;
   let mode='--';
   if(w.setpoint){const actual=w.actual&&(w.actual['332']!==undefined?w.actual['332']:w.actual[332]);const phase=actual!==undefined?Number(actual):Number(w.setpoint.phases);mode=phase===1?'Monophasé':'Triphasé';}
-  let power=null;
-  if(w.power_kw!==null&&w.power_kw!==undefined&&Number.isFinite(Number(w.power_kw)))power=Number(w.power_kw);
-  else if(w.current_valid&&Array.isArray(w.currents)){const calculated=w.currents.reduce((total,value)=>total+(Number(value)||0),0)*0.230;power=Number.isFinite(calculated)?calculated:null;}
+  const power=wallboxPowerValue(w,d.mode==='SIMULATION'||d.mode==='MODE SIMULATION');
   const powerText=power===null?'--.-':power.toFixed(1);
   card.querySelector('[data-photo-power-value]').textContent=powerText;
   card.querySelector('[data-photo-mode]').textContent=`Mode : ${mode}`;
@@ -388,7 +386,7 @@ function renderNetworkSelection(){
  button.setAttribute('aria-label',simulated?'affichage état simulé':'affichage état réel');
  const candidates=networkCandidates(latestData);
  const selected=simulated?candidates.simulated:candidates.real;
- if(selected){renderNetworkDiagram(selected,simulated?candidates.real:null);return;}
+ if(selected){renderNetworkDiagram(selected);return;}
  container.innerHTML=`<p class="note" style="padding:16px">${simulated?'État simulé indisponible : lancez une session de simulation.':'État réel indisponible : mesures réelles en attente.'}</p>`;
 }
 function toggleNetworkView(){
@@ -634,22 +632,34 @@ async function majSysTemp(){
   renderResourceGauge('r2s_emmc',d.emmc,'eMMC — utilisé');
  }catch(e){table.innerHTML=`<tr><td colspan="3" class="note err">Erreur lecture : ${esc(e.message)}</td></tr>`;}
 }
-function renderNetworkDiagram(d, realData){
+function wallboxPowerValue(w, simulated){
+ if(!w)return null;
+ if(w.power_kw!==null&&w.power_kw!==undefined&&Number.isFinite(Number(w.power_kw)))return Number(w.power_kw);
+ if(!w.current_valid||!Array.isArray(w.currents))return null;
+ if(simulated===true||w.simulated===true){
+  const calculated=w.currents.reduce((total,value)=>total+(Number(value)||0),0)*0.230;
+  return Number.isFinite(calculated)?calculated:null;
+ }
+ if(w.voltage_valid&&Array.isArray(w.voltages)&&w.voltages.length===3){
+  const voltages=w.voltages.map(value=>Number(value));
+  if(voltages.every((value,index)=>Number.isFinite(value)&&value>=0&&((Number(w.currents[index])||0)===0||value>0))){
+   const calculated=w.currents.reduce((total,value,index)=>total+(Number(value)||0)*voltages[index],0)/1000;
+   return Number.isFinite(calculated)?calculated:null;
+  }
+ }
+ return null;
+}
+function renderNetworkDiagram(d){
  const container=document.getElementById('network_diagram');
  if(!container)return;
  const walls=Array.isArray(d.wallboxes)?d.wallboxes:[];
  const wallA=walls.find(w=>w.name==='A');
  const wallB=walls.find(w=>w.name==='B');
- const realWalls=realData&&Array.isArray(realData.wallboxes)?realData.wallboxes:[];
  const offline=w=>{
   const state=w&&w.health?w.health.state:'INDISPONIBLE';
   return state==='OFFLINE'||state==='INDISPONIBLE';
  };
- const realOffline=name=>{
-  if(!realData)return false;
-  return offline(realWalls.find(w=>w.name===name));
- };
- const wallboxOffline=(name,w)=>offline(w)||realOffline(name);
+ const wallboxOffline=w=>offline(w);
  const healthSE=d.health_se||'INDISPONIBLE';
  const healthCtrl=d.health_ctrl||'INDISPONIBLE';
  const healthA=wallA&&wallA.health?wallA.health.state:'INDISPONIBLE';
@@ -657,9 +667,11 @@ function renderNetworkDiagram(d, realData){
  const healthNano=d.health_nano||'HEALTHY';
  const healthTenda=d.health_tenda||'HEALTHY';
  const healthDelta=d.health_delta||'HEALTHY';
+ const simulated=d.simulated===true||d.mode==='SIMULATION'||d.mode==='MODE SIMULATION';
  const lineColor=state=>state==='HEALTHY'?'#4ade80':state==='DEGRADED'?'#fbbf24':'#f87171';
  const linkColor=(...states)=>{
-  const worst=states.includes('OFFLINE')||states.includes('INDISPONIBLE')?'OFFLINE':states.includes('DEGRADED')?'DEGRADED':states.includes('NOT_VERIFIED')?'NOT_VERIFIED':'HEALTHY';
+  const relevant=simulated?states.filter(state=>state!=='NOT_VERIFIED'):states;
+  const worst=relevant.includes('OFFLINE')||relevant.includes('INDISPONIBLE')?'OFFLINE':relevant.includes('DEGRADED')?'DEGRADED':relevant.includes('NOT_VERIFIED')?'NOT_VERIFIED':'HEALTHY';
   return lineColor(worst);
  };
  const connected=w=>w&&(w.car_present===true||(Number(w.car_state)>=2&&Number(w.car_state)<=4));
@@ -727,7 +739,7 @@ function renderNetworkDiagram(d, realData){
    {name:'B',wall:wallB,x:1000,y:130,w:100,h:120,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:1120,carY:140,carW:160,carH:100,carLayout:'horizontal'}
   ]
 };
-layout.wallboxes.forEach(item=>{item.offline=wallboxOffline(item.name,item.wall);});
+layout.wallboxes.forEach(item=>{item.offline=wallboxOffline(item.wall);});
 const nanoItem=layout.images.find(item=>item.src==='/api/images/nanopi_r2s');
 const portY=nanoItem.y+nanoItem.h*(compact?0.90:0.88);
 const nanoExitY=compact?nanoItem.y+nanoItem.h+8:nanoItem.y+nanoItem.h+35;
@@ -792,20 +804,40 @@ const wallboxSvg=item=>{
   }
   const letterY=item.y+item.h*0.43;
   const question=item.offline?`<text class="wallbox-offline" data-wallbox="${esc(item.name)}" x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" dy="-0.10em" fill="#f8fafc" font-size="${compact?34:38}" font-weight="700" font-family="system-ui,sans-serif">?</text>`:'';
-  return `<g><image href="/api/goe-core.png" x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" preserveAspectRatio="xMidYMid meet"/><text x="${cx}" y="${letterY}" text-anchor="middle" fill="#f8fafc" font-size="${compact?16:18}" font-weight="700" font-family="system-ui,sans-serif">${esc(item.name)}</text>${leds}${question}</g>`;
+  const power=wallboxPowerValue(item.wall,simulated);
+  const powerText=charging(item.wall)&&power!==null?power.toFixed(1):'';
+  const powerSvg=powerText?`<text class="wallbox-power" x="${photoX+photoWidth*0.74}" y="${cy}" text-anchor="end" dominant-baseline="central" fill="#ffffff" font-size="${compact?10:12}" font-weight="700" font-family="monospace">${powerText}</text>`:'';
+  return `<g><image href="/api/goe-core.png" x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" preserveAspectRatio="xMidYMid meet"/><text x="${cx}" y="${letterY}" text-anchor="middle" fill="#f8fafc" font-size="${compact?16:18}" font-weight="700" font-family="system-ui,sans-serif">${esc(item.name)}</text>${leds}${question}${powerSvg}</g>`;
  };
  const carSvg=item=>`<image href="/api/images/tesla_model3" x="${item.carX}" y="${item.carY}" width="${item.carW}" height="${item.carH}" preserveAspectRatio="xMidYMid meet"/>`;
  const carLines=item=>{
   const count=item.charge?item.phaseCount:0;
   let result='';
   if(item.carLayout==='horizontal'){
-   const startX=item.x+item.w;
-   const endX=item.carX;
-   const startY=item.y+item.h/2;
-   const endY=item.carY+item.carH/2;
+   const containedBox=(x,y,w,h,sourceWidth,sourceHeight)=>{
+    const scale=Math.min(w/sourceWidth,h/sourceHeight);
+    const renderedWidth=sourceWidth*scale;
+    const renderedHeight=sourceHeight*scale;
+    return {x:x+(w-renderedWidth)/2,y:y+(h-renderedHeight)/2,w:renderedWidth,h:renderedHeight,scale};
+   };
+   const visibleBox=(box,crop)=>({
+    x:box.x+crop[0]*box.scale,
+    y:box.y+crop[1]*box.scale,
+    w:(crop[2]-crop[0])*box.scale,
+    h:(crop[3]-crop[1])*box.scale
+   });
+   const wallboxPhoto=containedBox(item.x,item.y,item.w,item.h,800,1280);
+   const carPhoto=containedBox(item.carX,item.carY,item.carW,item.carH,920,517);
+   const wallboxVisible=visibleBox(wallboxPhoto,[0,0,800,1280]);
+   const carVisible=visibleBox(carPhoto,[63,115,858,373]);
+   const startX=wallboxVisible.x+wallboxVisible.w;
+   const endX=carVisible.x;
+   const startY=wallboxVisible.y+wallboxVisible.h/2;
+   const endY=carVisible.y+carVisible.h/2;
+   const lineY=(startY+endY)/2;
    for(let index=0;index<count;index++){
     const offset=(index-(count-1)/2)*6;
-    const points=[[startX,startY+offset],[endX-8,startY+offset],[endX-8,endY+offset],[endX,endY+offset]];
+    const points=[[startX,lineY+offset],[endX,lineY+offset]];
     result+=`<path d="${roundedPath(points,6)}" fill="none" stroke="#fbbf24" stroke-width="3" stroke-linecap="round"/>`;
    }
    return result;

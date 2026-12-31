@@ -95,6 +95,9 @@ class WallboxState:
     currents: list = field(default_factory=lambda: [0.0, 0.0, 0.0])
     last_currents: list = field(default_factory=lambda: [0.0, 0.0, 0.0])
     current_valid: bool = False
+    voltages: list = field(default_factory=lambda: [0.0, 0.0, 0.0])
+    voltage_valid: bool = False
+    voltage_source: str = None
     last_currents_valid: bool = False
     mode: str = NORMAL
     setpoint: Setpoint = field(default_factory=Setpoint)
@@ -182,6 +185,26 @@ class WallboxState:
         setpoint = Setpoint(phases=phases, amp=amp, off=False)
         return [round(value, 2) for value in phase_currents(setpoint, self.name)]
 
+    def power_kw(self):
+        if not self.current_valid or len(self.currents) != 3:
+            return None
+        if self.simulated:
+            return round(sum(self.currents) * 230.0 / 1000.0, 3)
+        if not self.voltage_valid or len(self.voltages) != 3:
+            return None
+        try:
+            currents = [float(value) for value in self.currents]
+            voltages = [float(value) for value in self.voltages]
+        except (TypeError, ValueError):
+            return None
+        if any(not math.isfinite(value) for value in currents + voltages):
+            return None
+        if any(value < 0 for value in voltages):
+            return None
+        if any(current != 0 and voltage <= 0 for current, voltage in zip(currents, voltages)):
+            return None
+        return round(sum(current * voltage for current, voltage in zip(currents, voltages)) / 1000.0, 3)
+
     def as_dict(self, now=None):
         reference = time.monotonic() if now is None else now
         remaining = 0.0
@@ -195,8 +218,11 @@ class WallboxState:
             "eligible": self.eligible_at(now),
             "ramp_eligible": self.ramp_eligible_at(now),
             "currents": [round(value, 2) for value in self.currents],
-            "power_kw": round(sum(self.currents) * 230.0 / 1000.0, 3) if self.current_valid else None,
+            "power_kw": self.power_kw(),
             "current_valid": self.current_valid,
+            "voltages": [round(value, 2) for value in self.voltages],
+            "voltage_valid": self.voltage_valid,
+            "voltage_source": self.voltage_source,
             "mode": self.mode,
             "setpoint": self.setpoint.as_dict(),
             "actual": self.actual,

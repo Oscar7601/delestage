@@ -1,4 +1,5 @@
 import os
+import struct
 import tempfile
 import unittest
 from unittest import mock
@@ -130,6 +131,39 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(currents_b, [0.0, 0.0, 0.0])
         self.assertEqual(client.reads, [("input", app.REG_CTRL_SENSORS, 12)])
         self.assertEqual(client.writes, [])
+
+    def test_controller_voltage_registers_are_read_as_float32(self):
+        client = FakeClient()
+        values = []
+        for voltage in (230.0, 231.0, 232.0):
+            values.extend(struct.unpack(">HH", struct.pack(">f", voltage)))
+        client.input_values[app.REG_CTRL_VOLTAGES] = values
+        self.assertEqual(app.read_controller_voltages(client), [230.0, 231.0, 232.0])
+        self.assertEqual(client.reads, [("input", app.REG_CTRL_VOLTAGES, 6)])
+        self.assertEqual(client.writes, [])
+
+    def test_wallbox_voltage_fallback_and_mode_specific_power(self):
+        client = FakeClient()
+        values = []
+        for voltage in (230, 231, 232):
+            values.extend([(voltage >> 16) & 0xFFFF, voltage & 0xFFFF])
+        client.input_values[app.REG_GOE_VOLT_L1] = values
+        self.assertEqual(app.read_wallbox_voltages(client), [230, 231, 232])
+        state = c.WallboxState("A", currents=[6.0, 3.0, 0.0], current_valid=True)
+        states = {"A": state}
+        app.update_voltage_sources(states, FakeClient(), {"A": client}, False)
+        self.assertTrue(state.voltage_valid)
+        self.assertEqual(state.voltage_source, "wallbox")
+        self.assertEqual(state.power_kw(), 2.073)
+        state.simulated = True
+        self.assertEqual(state.power_kw(), 2.07)
+        state.simulated = False
+        state.voltage_valid = False
+        self.assertIsNone(state.power_kw())
+        state.currents = [6.0, 0.0, 0.0]
+        state.voltages = [230.0, 0.0, 0.0]
+        state.voltage_valid = True
+        self.assertEqual(state.power_kw(), 1.38)
 
     def test_wallbox_idle_read_is_light_and_never_reads_eeprom_or_rfid_in_control_cycle(self):
         client = FakeClient()
@@ -675,6 +709,9 @@ class IntegrationTests(unittest.TestCase):
         for state in states.values():
             state.health.read_ok(now=10.0)
             state.current_valid = True
+            state.voltages = [230.0, 230.0, 230.0]
+            state.voltage_valid = True
+            state.voltage_source = "controller"
         data = c.Measurements([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], True, True)
         allocation = c.allocate(states, data, now=10.0)
         dashboard = app.dashboard_state(states, data, allocation, True, True, 10.0, "TEST", cycle_duration=2.5)

@@ -117,6 +117,13 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("top:67.8537%", text)
         self.assertIn("power.toFixed(1)", text)
         self.assertIn("textContent=powerText", text)
+        self.assertIn("function wallboxPowerValue", text)
+        self.assertIn('class="wallbox-power"', text)
+        self.assertIn("charging(item.wall)&&power!==null", text)
+        self.assertIn("photoWidth*0.74", text)
+        self.assertIn("w.voltage_valid", text)
+        self.assertIn("w.voltages", text)
+        self.assertIn("simulated===true||w.simulated===true", text)
         self.assertNotIn("positionPowerDigits", text)
         self.assertNotIn("actualBoundingBoxRight", text)
         self.assertNotIn("actualBoundingBoxLeft", text)
@@ -413,12 +420,16 @@ class DashboardTests(unittest.TestCase):
             "État réel en attente de la première lecture périodique.",
             "wallbox-offline",
             "wallboxOffline",
-            "realOffline",
+            "states.filter(state=>state!=='NOT_VERIFIED')",
+            "visibleBox",
+            "[63,115,858,373]",
+            "const lineY=(startY+endY)/2",
             "dominant-baseline=\"central\"",
             "dy=\"-0.10em\"",
             "compact?16:18",
         ):
             self.assertIn(fragment, text)
+        self.assertNotIn("realOffline", text)
 
 
 if __name__ == "__main__":

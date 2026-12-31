@@ -71,8 +71,10 @@ WALLBOX_ACTIVE_HEALTH_STALE_S = 6.0
 NFC_POLL_S = 5.0
 NFC_HTTP_POLL_S = 30.0
 NFC_PENDING_WINDOW_S = 60.0
+REG_CTRL_VOLTAGES = 1000
 REG_CTRL_SENSORS = 1010
 REG_GOE_CAR_STATE = 100
+REG_GOE_VOLT_L1 = 108
 REG_GOE_AMP_L1 = 114
 REG_GOE_RFID_CARD = 327
 REG_GOE_AMP_SET = 299
@@ -301,6 +303,54 @@ def read_controller(client, health, now, quiet=False):
         if not quiet:
             logging.warning("go-e Controller indisponible : %s", exc)
         return [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], False
+
+
+def read_controller_voltages(client, quiet=False):
+    try:
+        values = lire_input(client, REG_CTRL_VOLTAGES, count=6)
+        voltages = [
+            to_float32(values[index], values[index + 1])
+            for index in range(0, 6, 2)
+        ]
+        finite_vector(voltages, maximum=1000.0)
+        return voltages
+    except Exception as exc:
+        if not quiet:
+            logging.warning("Tensions du go-e Controller indisponibles : %s", exc)
+        return None
+
+
+def read_wallbox_voltages(client, quiet=False):
+    try:
+        values = lire_input(client, REG_GOE_VOLT_L1, count=6)
+        voltages = [
+            to_uint32(values[index], values[index + 1])
+            for index in range(0, 6, 2)
+        ]
+        finite_vector(voltages, maximum=1000.0)
+        return voltages
+    except Exception as exc:
+        if not quiet:
+            logging.warning("Tensions de la borne indisponibles : %s", exc)
+        return None
+
+
+def update_voltage_sources(states, controller_client, wallbox_clients, ctrl_ok, quiet=True):
+    controller_voltages = read_controller_voltages(controller_client, quiet=quiet) if ctrl_ok else None
+    for state in states.values():
+        state.voltages = list(controller_voltages) if controller_voltages is not None else [0.0, 0.0, 0.0]
+        state.voltage_valid = controller_voltages is not None
+        state.voltage_source = "controller" if controller_voltages is not None else None
+    if controller_voltages is not None:
+        return
+    for name, state in states.items():
+        if not state.current_valid:
+            continue
+        voltages = read_wallbox_voltages(wallbox_clients[name], quiet=quiet)
+        if voltages is not None:
+            state.voltages = voltages
+            state.voltage_valid = True
+            state.voltage_source = "wallbox"
 
 
 def wallbox_needs_full_read(state, now):
@@ -1056,6 +1106,7 @@ class RealNetworkSampler:
                 record_detection=False,
                 quiet=True,
             )
+        update_voltage_sources(self.states, clients["ctrl"], clients, ctrl_ok)
         snapshot = network_snapshot(
             self.states,
             now,
@@ -1120,8 +1171,8 @@ def dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mo
         "cons_b_amp": states["B"].setpoint.amp,
         "reel_a_amp": round(max(states["A"].currents), 2) if states["A"].current_valid else 0.0,
         "reel_b_amp": round(max(states["B"].currents), 2) if states["B"].current_valid else 0.0,
-        "reel_a_kw": round(sum(states["A"].currents) * 230.0 / 1000.0, 3) if states["A"].current_valid else 0.0,
-        "reel_b_kw": round(sum(states["B"].currents) * 230.0 / 1000.0, 3) if states["B"].current_valid else 0.0,
+        "reel_a_kw": states["A"].power_kw() if states["A"].current_valid else 0.0,
+        "reel_b_kw": states["B"].power_kw() if states["B"].current_valid else 0.0,
         "ok_se": None if simulation else bool(intro_ok),
         "ok_ctrl": None if simulation else bool(ctrl_ok),
         "ok_a": None if simulation else bool(states["A"].current_valid and states["A"].health.state(now) != OFFLINE),
@@ -1279,6 +1330,7 @@ def main():
                 state.mode = NORMAL
                 state.resync = True
                 logging.info("Borne %s débranchée : retour au mode Normal", name)
+        update_voltage_sources(states, clients["ctrl"], clients, ctrl_ok)
         measurements = Measurements(
             intro=intro,
             appt_a=appt_a,

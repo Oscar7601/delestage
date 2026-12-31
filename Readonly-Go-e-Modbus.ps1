@@ -9,10 +9,12 @@ from pymodbus.client import ModbusTcpClient
 
 devices = [
     ("Controller", "192.168.50.10", [
+        ("input", 1000, 6),
         ("input", 1010, 12),
     ]),
     ("Borne A", "192.168.50.21", [
         ("input", 100, 1),
+        ("input", 108, 6),
         ("input", 114, 6),
         ("holding", 299, 1),
         ("holding", 332, 1),
@@ -20,6 +22,7 @@ devices = [
     ]),
     ("Borne B", "192.168.50.22", [
         ("input", 100, 1),
+        ("input", 108, 6),
         ("input", 114, 6),
         ("holding", 299, 1),
         ("holding", 332, 1),
