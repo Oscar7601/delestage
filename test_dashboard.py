@@ -149,8 +149,11 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("cpuColor", text)
         self.assertIn("metric-table", text)
         self.assertIn("metric-chart", text)
-        self.assertIn("spark_ram", text)
-        self.assertIn("spark_emmc", text)
+        self.assertNotIn("spark_ram", text)
+        self.assertNotIn("spark_emmc", text)
+        self.assertIn("resourceRow", text)
+        self.assertIn("resourceRow('r2s_ram')", text)
+        self.assertIn("resourceRow('r2s_emmc')", text)
         self.assertIn("WAN", text)
         self.assertIn("LAN", text)
         self.assertIn("roundedPath", text)
@@ -186,7 +189,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("renderResourceGauge", text)
         self.assertIn("RESOURCE_COLORS", text)
         self.assertIn("formatBytes", text)
-        for element_id in ("r2s_metrics", "r2s_ram", "r2s_emmc", "health_grid", "tags_manage", "tags_history", "tag_history_filter", "tag_history_date", "tag_history_sort", "control_unavailable", "control_details"):
+        for element_id in ("r2s_metrics", "health_grid", "tags_manage", "tags_history", "tag_history_filter", "tag_history_date", "tag_history_sort", "control_unavailable", "control_details"):
             self.assertIn(f'id="{element_id}"', text)
         for device in ("Onduleur SolarEdge", "Go-E Controller", "Borne Go-E Appt"):
             self.assertIn(device, text)
