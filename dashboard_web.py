@@ -569,18 +569,18 @@ function renderNetworkDiagram(d){
   viewBox:'10 0 380 620',
   images:[
    {src:'/api/images/nanopi_r2s',x:70,y:30,w:110,h:75,label:'NanoPi',lx:125,ly:15,ports:[{label:'WAN',x:95,y:120},{label:'LAN',x:155,y:120}]},
-   {src:'/api/images/solaredge_se10k',x:230,y:30,w:45,h:75,label:'SolarEdge',lx:252,ly:15},
-   {src:'/api/images/goe_controller',x:300,y:30,w:80,h:55,label:'Go-E Controller',lx:340,ly:15},
-   {src:'/api/images/switch_tenda',x:40,y:170,w:110,h:55,label:'Switch Tenda',lx:80,ly:250,labelBelow:true},
-   {src:'/api/images/switch_delta',x:200,y:170,w:110,h:60,label:'Switch Delta',lx:255,ly:160}
+   {src:'/api/images/solaredge_se10k',x:239.13,y:30,w:26.74,h:75,label:'SolarEdge',lx:252.5,ly:15,crop:[171,27,159,446],sourceWidth:500,sourceHeight:500},
+   {src:'/api/images/goe_controller',x:318.13,y:35,w:43.81,h:45,label:'Go-E Controller',lx:340,ly:15,crop:[290,0,701,720],sourceWidth:1280,sourceHeight:720},
+   {src:'/api/images/switch_tenda',x:40,y:174.5,w:110,h:45.56,label:'Switch Tenda',lx:80,ly:250,labelBelow:true,crop:[0,0,990,410],sourceWidth:990,sourceHeight:414},
+   {src:'/api/images/switch_delta',x:200,y:173.19,w:110,h:53.62,label:'Switch Delta',lx:255,ly:160}
   ],
   links:[
-   {id:'seNano',points:[[230,65],[210,65],[210,135],[170,135],[170,120]],color:seNanoColor},
-   {id:'nanoTenda',points:[[95,128],[95,170]],color:nanoColor},
-   {points:[[340,85],[340,140],[120,140],[120,170]],color:ctrlColor},
+   {id:'seNano',points:[[239.13,67.5],[210,67.5],[210,128],[171.75,128],[171.75,101.5]],color:seNanoColor},
+   {id:'nanoTenda',points:[[144.25,101.5],[144.25,113],[111.5,113],[111.5,174.5]],color:nanoColor},
+   {points:[[340,80],[340,140],[120,140],[120,174.5]],color:ctrlColor},
    {points:[[150,200],[200,200]],color:tendaDeltaColor},
-   {points:[[220,230],[220,300],[85,300],[85,350]],color:deltaAColor},
-   {points:[[290,230],[290,320],[315,320],[315,350]],color:deltaBColor}
+   {points:[[240,220.74],[240,300],[85,300],[85,350]],color:deltaAColor},
+   {points:[[280,226.66],[280,320],[315,320],[315,350]],color:deltaBColor}
   ],
   wallboxes:[
    {name:'A',wall:wallA,x:40,y:350,w:90,h:130,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:20,carY:540,carW:160,carH:55},
@@ -590,18 +590,18 @@ function renderNetworkDiagram(d){
   viewBox:'200 0 1150 280',
   images:[
    {src:'/api/images/nanopi_r2s',x:250,y:30,w:120,h:90,label:'NanoPi R2S',lx:310,ly:15,ports:[{label:'WAN',x:280,y:125},{label:'LAN',x:340,y:125}]},
-   {src:'/api/images/solaredge_se10k',x:400,y:30,w:80,h:120,label:'Onduleur SolarEdge',lx:440,ly:15},
-   {src:'/api/images/goe_controller',x:550,y:30,w:120,h:90,label:'Go-E Controller',lx:610,ly:15},
-   {src:'/api/images/switch_tenda',x:500,y:160,w:120,h:90,label:'Switch Tenda',lx:560,ly:264,labelBelow:true},
-   {src:'/api/images/switch_delta',x:1050,y:30,w:120,h:90,label:'Switch Delta',lx:1110,ly:15}
+   {src:'/api/images/solaredge_se10k',x:422.17,y:40,w:35.65,h:100,label:'Onduleur SolarEdge',lx:440,ly:15,crop:[171,27,159,446],sourceWidth:500,sourceHeight:500},
+   {src:'/api/images/goe_controller',x:577.19,y:41.25,w:65.72,h:67.5,label:'Go-E Controller',lx:610,ly:15,crop:[290,0,701,720],sourceWidth:1280,sourceHeight:720},
+   {src:'/api/images/switch_tenda',x:500,y:179.91,w:120,h:49.7,label:'Switch Tenda',lx:560,ly:264,labelBelow:true,crop:[0,0,990,410],sourceWidth:990,sourceHeight:414},
+   {src:'/api/images/switch_delta',x:1050,y:45.72,w:120,h:58.55,label:'Switch Delta',lx:1110,ly:15}
   ],
   links:[
-   {id:'seNano',points:[[400,90],[380,90],[380,150],[355,150],[355,138]],color:seNanoColor},
-   {id:'nanoTenda',points:[[280,148],[280,160],[530,160],[530,160]],color:nanoColor},
-   {points:[[610,120],[610,150],[560,150],[560,160]],color:ctrlColor},
-   {points:[[620,205],[680,205],[680,40],[1050,40],[1050,60]],color:tendaDeltaColor},
-   {points:[[1070,120],[750,120],[750,130]],color:deltaAColor},
-   {points:[[1140,120],[1140,125],[1020,125],[1020,130]],color:deltaBColor}
+   {id:'seNano',points:[[422.17,90],[380,90],[380,140],[361,140],[361,113.2]],color:seNanoColor},
+   {id:'nanoTenda',points:[[331,113.2],[331,155],[530,155],[530,179.91]],color:nanoColor},
+   {points:[[610,108.75],[610,150],[560,150],[560,179.91]],color:ctrlColor},
+   {points:[[620,204.76],[680,204.76],[680,75],[1050,75]],color:tendaDeltaColor},
+   {points:[[1120,101.82],[1120,112],[750,112],[750,130]],color:deltaAColor},
+   {points:[[1140,104.05],[1140,122],[1050,122],[1050,130]],color:deltaBColor}
   ],
   wallboxes:[
    {name:'A',wall:wallA,x:700,y:130,w:100,h:120,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:820,carY:140,carW:160,carH:100,carLayout:'horizontal'},
@@ -616,20 +616,15 @@ const portShift=nanoItem.w*0.05;
 const wanX=nanoItem.x+nanoItem.w*0.625+portShift;
 const lanX=nanoItem.x+nanoItem.w*0.875+portShift;
 nanoItem.ports=[{label:'WAN',x:wanX,y:portY},{label:'LAN',x:lanX,y:portY}];
+const tendaItem=layout.images.find(item=>item.src==='/api/images/switch_tenda');
+const solarItem=layout.images.find(item=>item.src==='/api/images/solaredge_se10k');
 const nanoLink=layout.links.find(link=>link.id==='nanoTenda');
-nanoLink.points[0]=[wanX,portY+4];
-if(nanoLink.points.length>2){
- nanoLink.points[1]=[wanX,nanoExitY];
- nanoLink.points[nanoLink.points.length-2][1]=nanoExitY;
-}else{
- const tendaItem=layout.images.find(item=>item.src==='/api/images/switch_tenda');
- const entryX=tendaItem.x+tendaItem.w*0.65;
- nanoLink.points=[[wanX,portY+4],[wanX,nanoExitY],[entryX,nanoExitY],[entryX,tendaItem.y]];
-}
+const nanoEntryX=tendaItem.x+tendaItem.w*(compact?0.65:0.25);
+nanoLink.points=[[wanX,portY+4],[wanX,nanoExitY],[nanoEntryX,nanoExitY],[nanoEntryX,tendaItem.y]];
 const seLink=layout.links.find(link=>link.id==='seNano');
-seLink.points[seLink.points.length-3][1]=seExitY;
-seLink.points[seLink.points.length-2]=[lanX,seExitY];
-seLink.points[seLink.points.length-1]=[lanX,portY+4];
+const seChannelX=compact?210:380;
+const seStartY=solarItem.y+solarItem.h/2;
+seLink.points=[[solarItem.x,seStartY],[seChannelX,seStartY],[seChannelX,seExitY],[lanX,seExitY],[lanX,portY+4]];
 function roundedPath(points,radius){
  const clean=points.filter((point,index)=>index===0||point[0]!==points[index-1][0]||point[1]!==points[index-1][1]);
  if(clean.length<2)return '';
@@ -653,7 +648,10 @@ function roundedPath(points,radius){
 const imageSvg=item=>{
  const ports=(item.ports||[]).map(port=>`<text x="${port.x}" y="${port.y}" text-anchor="middle" fill="#94a3b8" font-size="${compact?8:9}" font-family="monospace">${port.label}</text>`).join('');
  const labelY=item.labelBelow?item.y+item.h+14:item.y-6;
- return `<image href="${item.src}" x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" preserveAspectRatio="xMidYMid meet"/><text x="${item.lx}" y="${labelY}" text-anchor="middle" fill="#94a3b8" font-size="${compact?9:10}" font-family="system-ui,sans-serif">${esc(item.label)}</text>${ports}`;
+ const image=item.crop
+  ? `<svg x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" viewBox="${item.crop.join(' ')}" preserveAspectRatio="xMidYMid meet"><image href="${item.src}" x="0" y="0" width="${item.sourceWidth}" height="${item.sourceHeight}"/></svg>`
+  : `<image href="${item.src}" x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" preserveAspectRatio="xMidYMid meet"/>`;
+ return `${image}<text x="${item.lx}" y="${labelY}" text-anchor="middle" fill="#94a3b8" font-size="${compact?9:10}" font-family="system-ui,sans-serif">${esc(item.label)}</text>${ports}`;
 };
 const wallboxSvg=item=>{
   const cx=item.x+item.w/2;
