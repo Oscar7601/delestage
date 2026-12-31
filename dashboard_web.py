@@ -161,7 +161,7 @@ body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;
 </div><div class="grid secondary-grid"><div id="wallbox_photos" class="wallbox-pair"></div>
 <div class="card logs-card"><h3>Journaux et traces</h3><div class="actions"><button onclick="chargerLogs()">Actualiser les journaux</button><button onclick="copierLogs()">Copier les journaux</button><button onclick="chargerTrace()">Aperçu CSV — 60 dernières lignes</button><a class="btn" href="/api/trace.csv" download="trace_bonvillars.csv">Télécharger la trace complète CSV</a></div><div id="logs_output" class="logs">En attente...</div><pre id="trace" class="logs" style="display:none"></pre></div></div>
 </section>
-<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Représentation du réseau</h3><div id="network_diagram" style="width:100%;background:#0f172a;border:1px solid #334155;border-radius:8px;overflow:hidden"></div><p class="note" style="margin:8px 0 0">NanoPi : port RJ45 gauche = <strong>WAN</strong> · port RJ45 droit = <strong>LAN</strong>.</p></div><div class="card" style="margin-bottom:12px"><h3>Température, charge et stockage du NanoPi</h3><table class="metric-table"><colgroup><col style="width:22%"><col style="width:18%"><col style="width:60%"></colgroup><tbody id="r2s_metrics"><tr><td colspan="3" class="note">Lecture...</td></tr></tbody></table><details><summary>Répartition détaillée RAM / eMMC</summary><div id="r2s_ram" class="resource-gauge"></div><div id="r2s_emmc" class="resource-gauge"></div></details></div><div class="grid" id="health_grid"></div></section>
+<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Représentation du réseau</h3><div id="network_diagram" style="width:100%;background:#0f172a;border:1px solid #334155;border-radius:8px;overflow:hidden"></div></div><div class="card" style="margin-bottom:12px"><h3>Température, charge et stockage du NanoPi</h3><table class="metric-table"><colgroup><col style="width:22%"><col style="width:18%"><col style="width:60%"></colgroup><tbody id="r2s_metrics"><tr><td colspan="3" class="note">Lecture...</td></tr></tbody></table><details><summary>Répartition détaillée RAM / eMMC</summary><div id="r2s_ram" class="resource-gauge"></div><div id="r2s_emmc" class="resource-gauge"></div></details></div><div class="grid" id="health_grid"></div></section>
 <section id="tags" class="panel"><div class="grid tags-grid"><div class="card"><h3>Enregistrer un tag</h3><label>Serial NFC (hexadécimal)</label><input id="tag_serial" name="nfc_serial" type="text" placeholder="ex. 000000000000b1269277" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" required oninput="updateTagSaveState()"><p id="tag_scan_note" class="note">Un scan récent préremplit le serial ; vous pouvez ensuite choisir son libellé.</p><label>Libellé facultatif</label><input id="tag_label" name="nfc_label" type="text" placeholder="Voiture / utilisateur" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"><label>Mot de passe du compte delestage</label><input id="tag_password" type="password" autocomplete="current-password" required oninput="updateTagSaveState()"><div class="actions"><button id="tag_save" onclick="ajouterTag()" disabled>Enregistrer</button></div><p class="note">Le mot de passe est vérifié sur le NanoPi et n'est jamais enregistré. Tout tag enregistré peut activer l'autoconsommation sur la borne sur laquelle il est scanné.</p><h3>Tags enregistrés</h3><div id="tags_manage">Chargement...</div></div>
 <div class="card"><h3>Historique des scans NFC</h3><div class="history-controls"><div><label for="tag_history_filter">Filtrer par tag ou libellé</label><input id="tag_history_filter" placeholder="Tag ou libellé" autocomplete="off" data-bwignore="true" data-form-type="other" oninput="renderTagsHistory()"></div><div><label for="tag_history_date">Filtrer par date</label><input id="tag_history_date" type="date" onchange="renderTagsHistory()"></div><div><label for="tag_history_sort">Trier par</label><select id="tag_history_sort" onchange="renderTagsHistory()"><option value="date_desc">Date — récent d'abord</option><option value="date_asc">Date — ancien d'abord</option><option value="serial_asc">Tag — A à Z</option><option value="label_asc">Libellé — A à Z</option></select></div></div><div id="tags_history">Chargement...</div></div></div></section>
 <section id="simulation" class="panel"><div class="grid">
@@ -566,49 +566,69 @@ function renderNetworkDiagram(d){
  const deltaAColor=linkColor(healthDelta,healthA);
  const deltaBColor=linkColor(healthDelta,healthB);
  const layout=compact?{
-  viewBox:'10 0 380 840',
+  viewBox:'10 0 380 620',
   images:[
-   {src:'/api/images/nanopi_r2s',x:70,y:40,w:140,h:90,label:'NanoPi',lx:140,ly:25},
-   {src:'/api/images/solaredge_se10k',x:230,y:40,w:60,h:100,label:'SolarEdge',lx:260,ly:25},
-   {src:'/api/images/goe_controller',x:300,y:40,w:80,h:65,label:'Go-E Controller',lx:340,ly:25},
-   {src:'/api/images/switch_tenda',x:40,y:220,w:120,h:60,label:'Switch Tenda',lx:80,ly:305},
-   {src:'/api/images/switch_delta',x:140,y:360,w:120,h:70,label:'Switch Delta',lx:200,ly:350}
+   {src:'/api/images/nanopi_r2s',x:70,y:30,w:110,h:75,label:'NanoPi',lx:125,ly:15,ports:[{label:'WAN',x:95,y:120},{label:'LAN',x:155,y:120}]},
+   {src:'/api/images/solaredge_se10k',x:230,y:30,w:45,h:75,label:'SolarEdge',lx:252,ly:15},
+   {src:'/api/images/goe_controller',x:300,y:30,w:80,h:55,label:'Go-E Controller',lx:340,ly:15},
+   {src:'/api/images/switch_tenda',x:40,y:170,w:110,h:55,label:'Switch Tenda',lx:80,ly:250},
+   {src:'/api/images/switch_delta',x:200,y:170,w:110,h:60,label:'Switch Delta',lx:255,ly:160}
   ],
   links:[
-   {d:'M230 90 H220 V160 H180 V130',color:seNanoColor},
-   {d:'M100 130 V220',color:nanoColor},
-   {d:'M340 105 V180 H180 V250 H160',color:ctrlColor},
-   {d:'M150 280 V320 H140 V360',color:tendaDeltaColor},
-   {d:'M160 430 V480 H85 V540',color:deltaAColor},
-   {d:'M240 430 V500 H315 V540',color:deltaBColor}
+   {points:[[230,65],[210,65],[210,135],[170,135],[170,120]],color:seNanoColor},
+   {points:[[95,128],[95,170]],color:nanoColor},
+   {points:[[340,85],[340,140],[120,140],[120,170]],color:ctrlColor},
+   {points:[[150,200],[200,200]],color:tendaDeltaColor},
+   {points:[[220,230],[220,300],[85,300],[85,350]],color:deltaAColor},
+   {points:[[290,230],[290,320],[315,320],[315,350]],color:deltaBColor}
   ],
   wallboxes:[
-   {name:'A',wall:wallA,x:40,y:540,w:90,h:130,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:20,carY:740,carW:160,carH:70},
-   {name:'B',wall:wallB,x:270,y:540,w:90,h:130,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:220,carY:740,carW:160,carH:70}
+   {name:'A',wall:wallA,x:40,y:350,w:90,h:130,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:20,carY:540,carW:160,carH:55},
+   {name:'B',wall:wallB,x:270,y:350,w:90,h:130,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:220,carY:540,carW:160,carH:55}
   ]
 } : {
-  viewBox:'0 0 1200 500',
+  viewBox:'0 0 1200 460',
   images:[
-   {src:'/api/images/nanopi_r2s',x:250,y:40,w:140,h:100,label:'NanoPi R2S',lx:320,ly:25},
-   {src:'/api/images/solaredge_se10k',x:450,y:40,w:70,h:120,label:'Onduleur SolarEdge',lx:485,ly:25},
-   {src:'/api/images/goe_controller',x:600,y:40,w:120,h:90,label:'Go-E Controller',lx:660,ly:25},
-   {src:'/api/images/switch_tenda',x:200,y:250,w:140,h:70,label:'Switch Tenda',lx:270,ly:345},
-   {src:'/api/images/switch_delta',x:950,y:40,w:120,h:80,label:'Switch Delta',lx:1010,ly:25}
+   {src:'/api/images/nanopi_r2s',x:250,y:30,w:110,h:80,label:'NanoPi R2S',lx:305,ly:15,ports:[{label:'WAN',x:280,y:125},{label:'LAN',x:340,y:125}]},
+   {src:'/api/images/solaredge_se10k',x:430,y:30,w:50,h:90,label:'Onduleur SolarEdge',lx:455,ly:15},
+   {src:'/api/images/goe_controller',x:580,y:30,w:90,h:65,label:'Go-E Controller',lx:625,ly:15},
+   {src:'/api/images/switch_tenda',x:500,y:160,w:120,h:60,label:'Switch Tenda',lx:560,ly:245},
+   {src:'/api/images/switch_delta',x:800,y:160,w:100,h:65,label:'Switch Delta',lx:850,ly:145}
   ],
   links:[
-   {d:'M450 100 H420 V170 H360 V140',color:seNanoColor},
-   {d:'M280 140 V190 H270 V250',color:nanoColor},
-   {d:'M600 130 V200 H340 V250',color:ctrlColor},
-   {d:'M200 285 H150 V390 H740 V80 H950',color:tendaDeltaColor},
-   {d:'M950 100 H920 V230 H800 V240',color:deltaAColor},
-   {d:'M1050 120 V200 H1000 V240',color:deltaBColor}
+   {points:[[430,75],[400,75],[400,145],[355,145],[355,125]],color:seNanoColor},
+   {points:[[280,138],[280,150],[530,150],[530,160]],color:nanoColor},
+   {points:[[625,95],[625,160]],color:ctrlColor},
+   {points:[[620,190],[800,190]],color:tendaDeltaColor},
+   {points:[[820,225],[820,240],[700,240],[700,250]],color:deltaAColor},
+   {points:[[880,225],[880,240],[950,240],[950,250]],color:deltaBColor}
   ],
   wallboxes:[
-   {name:'A',wall:wallA,x:750,y:240,w:100,h:130,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:730,carY:410,carW:140,carH:70},
-   {name:'B',wall:wallB,x:950,y:240,w:100,h:130,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:930,carY:410,carW:140,carH:70}
+   {name:'A',wall:wallA,x:650,y:250,w:100,h:130,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:630,carY:400,carW:140,carH:50},
+   {name:'B',wall:wallB,x:900,y:250,w:100,h:130,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:880,carY:400,carW:140,carH:50}
   ]
 };
-const imageSvg=item=>`<image href="${item.src}" x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" preserveAspectRatio="xMidYMid meet"/><text x="${item.lx}" y="${item.ly}" text-anchor="middle" fill="#94a3b8" font-size="${compact?12:14}" font-family="system-ui,sans-serif">${esc(item.label)}</text>`;
+function roundedPath(points,radius){
+ const clean=points.filter((point,index)=>index===0||point[0]!==points[index-1][0]||point[1]!==points[index-1][1]);
+ if(clean.length<2)return '';
+ let path=`M${clean[0][0]} ${clean[0][1]}`;
+ for(let index=1;index<clean.length-1;index++){
+  const previous=clean[index-1];
+  const current=clean[index];
+  const next=clean[index+1];
+  const incoming=Math.hypot(current[0]-previous[0],current[1]-previous[1]);
+  const outgoing=Math.hypot(next[0]-current[0],next[1]-current[1]);
+  const r=Math.min(radius,incoming/2,outgoing/2);
+  const beforeX=current[0]+(previous[0]-current[0])/incoming*r;
+  const beforeY=current[1]+(previous[1]-current[1])/incoming*r;
+  const afterX=current[0]+(next[0]-current[0])/outgoing*r;
+  const afterY=current[1]+(next[1]-current[1])/outgoing*r;
+  path+=` L${beforeX.toFixed(2)} ${beforeY.toFixed(2)} Q${current[0]} ${current[1]} ${afterX.toFixed(2)} ${afterY.toFixed(2)}`;
+ }
+ const last=clean[clean.length-1];
+ return path+` L${last[0]} ${last[1]}`;
+}
+const imageSvg=item=>{const ports=(item.ports||[]).map(port=>`<text x="${port.x}" y="${port.y}" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="monospace">${port.label}</text>`).join('');return `<image href="${item.src}" x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" preserveAspectRatio="xMidYMid meet"/><text x="${item.lx}" y="${item.ly}" text-anchor="middle" fill="#94a3b8" font-size="${compact?11:12}" font-family="system-ui,sans-serif">${esc(item.label)}</text>${ports}`;};
  const wallboxSvg=item=>{
   const cx=item.x+item.w/2;
   const cy=item.y+item.h*0.68;
@@ -636,7 +656,7 @@ const imageSvg=item=>`<image href="${item.src}" x="${item.x}" y="${item.y}" widt
   return result;
  };
  let content='';
- layout.links.forEach(link=>{content+=`<path d="${link.d}" fill="none" stroke="${link.color}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;});
+ layout.links.forEach(link=>{content+=`<path d="${roundedPath(link.points,compact?8:12)}" fill="none" stroke="${link.color}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;});
  layout.wallboxes.forEach(item=>{content+=carLines(item);});
  layout.images.forEach(item=>{content+=imageSvg(item);});
  layout.wallboxes.forEach(item=>{
