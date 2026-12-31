@@ -143,7 +143,7 @@ HTML = r"""<!DOCTYPE html>
 <title>Délestage Bonvillars</title>
 <style>
 body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}h1{font-size:20px}.mode-badge{font-size:20px;line-height:1.2;padding:2px 10px;vertical-align:middle}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tabs{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}.tab,button,.btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 11px;cursor:pointer;text-decoration:none}.tab.active{border-color:#38bdf8;color:#38bdf8}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start}.card{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:13px}.card h2,.card h3{font-size:14px;color:#94a3b8;margin:0 0 9px}.badge{display:inline-block;border:1px solid #475569;border-radius:12px;padding:3px 8px;font-size:12px}.ok{color:#4ade80;border-color:#166534}.warn{color:#fbbf24;border-color:#92400e}.err{color:#f87171;border-color:#991b1b}.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font:12px monospace;line-height:1.2;height:14.4em;min-height:14.4em;overflow-y:auto;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px;border-bottom:1px solid #334155;vertical-align:top}input,select{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:5px;padding:7px;margin:3px 0;max-width:100%}label{display:block;font-size:12px;color:#94a3b8;margin-top:7px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.note{font-size:12px;color:#94a3b8;line-height:1.5}#ramp{white-space:pre-line}pre{white-space:pre-wrap}.danger{color:#f87171}details{margin-top:6px}summary{cursor:pointer;color:#94a3b8}.goe-photo-card{text-align:left;display:flex;gap:12px;align-items:flex-start;min-height:430px}.goe-info{flex:1 1 auto;min-width:0}.goe-photo{position:relative;flex:0 0 clamp(170px,16vw,240px);width:100%;max-width:240px;aspect-ratio:800/1280;margin:0 0 0 auto}.goe-photo img{display:block;width:100%;height:100%}.goe-led{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);background:#2b303a;box-shadow:0 0 3px #0008}.goe-power{position:absolute;right:26%;top:67.8537%;transform:translateY(-50%);color:#fff;font-family:monospace;font-size:clamp(12px,1.2vw,20px);font-weight:700;pointer-events:none;text-align:right;white-space:nowrap;text-shadow:0 1px 2px #000}.photo-details{text-align:left;font-size:13px;line-height:1.55;color:#e2e8f0;margin:0}.wallbox-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:6px 0;font:11px monospace}.wallbox-table td{padding:3px 4px;text-align:center;border-bottom:1px solid #334155}.wallbox-table td:first-child{width:38%;text-align:left}.wallbox-table .wallbox-table-empty{background:transparent;border:0}.wallbox-table .wallbox-table-heading{color:#94a3b8;font-weight:700}.photo-details span[data-photo-status]{font-size:12px;font-weight:700}.photo-legend{font-size:11px;margin-top:8px}.gauge-card{min-width:0;padding:10px}.gauge-legend{margin-bottom:8px}.gauges{display:grid;gap:4px;width:100%}.gauge-row{display:flex;gap:6px;align-items:flex-start;width:100%}.gauge-label{flex:0 0 30px;font-size:12px;color:#94a3b8;padding-top:3px}.gauge-main{flex:1 1 auto;min-width:0}.gauge-track{position:relative;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px}.gauge-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#38bdf8;border-radius:3px 0 0 3px;transition:width .25s}.gauge-fill.warn{background:#fbbf24}.gauge-fill.err{background:#f87171}.gauge-target,.gauge-limit{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fbbf24}.gauge-limit{background:#f87171}.gauge-ticks{position:relative;height:12px;margin-top:1px;font-size:9px;color:#94a3b8}.gauge-tick{position:absolute;transform:translateX(-50%);white-space:nowrap}.gauge-tick:first-child{transform:none}.gauge-tick:last-child{transform:translateX(-100%)}.gauge-value{flex:0 0 64px;text-align:left;font:12px monospace;color:#e2e8f0;white-space:nowrap;padding-top:2px}.logs-card{margin-top:12px}.overview-grid{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}.overview-grid .gauge-card{display:flex;flex-direction:column}.overview-grid .gauge-card .intro-note,.overview-grid .gauge-card .phase-note{margin-top:auto;padding-top:8px}.secondary-grid{grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:stretch;margin-top:16px}.wallbox-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}.secondary-grid .logs-card{margin-top:0;min-height:430px;display:flex;flex-direction:column;align-self:stretch;overflow:auto}.secondary-grid .logs-card .actions{margin-bottom:8px}.secondary-grid .logs-card .logs{flex:1 1 auto;height:14.4em;min-height:14.4em;resize:vertical;overflow-y:auto;overflow-x:hidden}.tags-grid{grid-template-columns:minmax(280px,1fr) minmax(0,2fr);align-items:start}.tags-grid .card{min-width:0}.tags-grid table{table-layout:fixed}.tags-grid td{overflow-wrap:anywhere}.tag-delete{display:inline;margin-left:5px;padding:2px 5px;font-size:11px}button:disabled{cursor:not-allowed;opacity:.45;background:#0f172a;color:#64748b}.history-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}.history-controls label{margin-top:0}@media(max-width:1200px){.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.secondary-grid{grid-template-columns:1fr}.secondary-grid .logs-card{min-height:300px}.goe-photo-card{min-height:360px}}@media(max-width:800px){.overview-grid,.wallbox-pair,.tags-grid{grid-template-columns:1fr}.goe-photo-card{min-height:0;flex-wrap:wrap}.goe-photo{flex-basis:170px;margin:0 auto}.tags-grid{grid-template-columns:1fr}}
-.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:12px}.resource-title{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#cbd5e1;margin-bottom:5px}.resource-bar{display:flex;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:6px;font-size:11px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}.metric-table{width:100%;border-collapse:collapse;table-layout:fixed}.metric-table td{padding:5px 8px;border-bottom:1px solid #334155;vertical-align:middle}.metric-table .metric-label{width:22%;color:#94a3b8}.metric-table .metric-value{width:18%;text-align:left;white-space:nowrap;font-weight:600}.metric-table .metric-chart{width:60%;padding-left:12px}.sparkline{display:block;width:100%;height:48px;min-width:0}@media(max-width:600px){.metric-table .metric-label{width:28%}.metric-table .metric-value{width:22%}.metric-table .metric-chart{width:50%}}.cooldown-gauge{height:8px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden;margin:5px 0 8px}.cooldown-fill{height:100%;width:0;background:#fbbf24;transition:width .25s}
+.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:12px}.resource-title{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#cbd5e1;margin-bottom:5px}.resource-bar{display:flex;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:6px;font-size:11px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}.metric-table{width:100%;border-collapse:collapse;table-layout:fixed}.metric-table td{padding:5px 8px;border-bottom:1px solid #334155;vertical-align:middle}.metric-table .metric-label{width:22%;color:#94a3b8}.metric-table .metric-value{width:18%;text-align:left;white-space:nowrap;font-weight:600}.metric-table .metric-chart{width:60%;padding-left:12px}.sparkline{display:block;width:100%;height:48px;min-width:0}@media(max-width:600px){.metric-table .metric-label{width:28%}.metric-table .metric-value{width:22%}.metric-table .metric-chart{width:50%}}#network_diagram{display:flex;justify-content:center}#network_diagram svg{max-height:calc(100vh - 190px)}@media(max-width:650px){#network_diagram svg{max-height:none}}.cooldown-gauge{height:8px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden;margin:5px 0 8px}.cooldown-fill{height:100%;width:0;background:#fbbf24;transition:width .25s}
 </style></head><body>
 <div class="top"><h1>⚡ Délestage dynamique — Bonvillars <span id="mode" class="badge mode-badge err">INDISPONIBLE</span></h1></div>
 <div class="tabs">
@@ -161,7 +161,7 @@ body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;
 </div><div class="grid secondary-grid"><div id="wallbox_photos" class="wallbox-pair"></div>
 <div class="card logs-card"><h3>Journaux et traces</h3><div class="actions"><button onclick="chargerLogs()">Actualiser les journaux</button><button onclick="copierLogs()">Copier les journaux</button><button onclick="chargerTrace()">Aperçu CSV — 60 dernières lignes</button><a class="btn" href="/api/trace.csv" download="trace_bonvillars.csv">Télécharger la trace complète CSV</a></div><div id="logs_output" class="logs">En attente...</div><pre id="trace" class="logs" style="display:none"></pre></div></div>
 </section>
-<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Température et charge du NanoPi (SoC)</h3><table class="metric-table"><colgroup><col style="width:22%"><col style="width:18%"><col style="width:60%"></colgroup><tbody id="r2s_metrics"><tr><td colspan="3" class="note">Lecture...</td></tr></tbody></table><div id="r2s_ram" class="resource-gauge"></div><div id="r2s_emmc" class="resource-gauge"></div></div><div class="card" style="margin-bottom:12px"><h3>Représentation du réseau</h3><div id="network_diagram" style="width:100%;background:#0f172a;border:1px solid #334155;border-radius:8px;overflow:hidden"></div></div><div class="grid" id="health_grid"></div></section>
+<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Représentation du réseau</h3><div id="network_diagram" style="width:100%;background:#0f172a;border:1px solid #334155;border-radius:8px;overflow:hidden"></div><p class="note" style="margin:8px 0 0">NanoPi : port RJ45 gauche = <strong>WAN</strong> · port RJ45 droit = <strong>LAN</strong>.</p></div><div class="card" style="margin-bottom:12px"><h3>Température, charge et stockage du NanoPi</h3><table class="metric-table"><colgroup><col style="width:22%"><col style="width:18%"><col style="width:60%"></colgroup><tbody id="r2s_metrics"><tr><td colspan="3" class="note">Lecture...</td></tr></tbody></table><details><summary>Répartition détaillée RAM / eMMC</summary><div id="r2s_ram" class="resource-gauge"></div><div id="r2s_emmc" class="resource-gauge"></div></details></div><div class="grid" id="health_grid"></div></section>
 <section id="tags" class="panel"><div class="grid tags-grid"><div class="card"><h3>Enregistrer un tag</h3><label>Serial NFC (hexadécimal)</label><input id="tag_serial" name="nfc_serial" type="text" placeholder="ex. 000000000000b1269277" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" required oninput="updateTagSaveState()"><p id="tag_scan_note" class="note">Un scan récent préremplit le serial ; vous pouvez ensuite choisir son libellé.</p><label>Libellé facultatif</label><input id="tag_label" name="nfc_label" type="text" placeholder="Voiture / utilisateur" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"><label>Mot de passe du compte delestage</label><input id="tag_password" type="password" autocomplete="current-password" required oninput="updateTagSaveState()"><div class="actions"><button id="tag_save" onclick="ajouterTag()" disabled>Enregistrer</button></div><p class="note">Le mot de passe est vérifié sur le NanoPi et n'est jamais enregistré. Tout tag enregistré peut activer l'autoconsommation sur la borne sur laquelle il est scanné.</p><h3>Tags enregistrés</h3><div id="tags_manage">Chargement...</div></div>
 <div class="card"><h3>Historique des scans NFC</h3><div class="history-controls"><div><label for="tag_history_filter">Filtrer par tag ou libellé</label><input id="tag_history_filter" placeholder="Tag ou libellé" autocomplete="off" data-bwignore="true" data-form-type="other" oninput="renderTagsHistory()"></div><div><label for="tag_history_date">Filtrer par date</label><input id="tag_history_date" type="date" onchange="renderTagsHistory()"></div><div><label for="tag_history_sort">Trier par</label><select id="tag_history_sort" onchange="renderTagsHistory()"><option value="date_desc">Date — récent d'abord</option><option value="date_asc">Date — ancien d'abord</option><option value="serial_asc">Tag — A à Z</option><option value="label_asc">Libellé — A à Z</option></select></div></div><div id="tags_history">Chargement...</div></div></div></section>
 <section id="simulation" class="panel"><div class="grid">
@@ -479,8 +479,9 @@ function _drawSparkline(canvasId,data,color,unit){
 }
 function _redrawSysSparklines(){
  Object.keys(_sysHistory).forEach(key=>{
-  const unit=key==='cpu'?'%':'°C';
-  const color=key==='cpu'?'#fbbf24':'#38bdf8';
+  const percent=key==='cpu'||key==='ram'||key==='emmc';
+  const unit=percent?'%':'°C';
+  const color=key==='cpu'||key==='emmc'?'#fbbf24':'#38bdf8';
   _drawSparkline(`spark_${key}`,_sysHistory[key],color,unit);
  });
 }
@@ -510,6 +511,14 @@ async function majSysTemp(){
   const valid=percent!==null&&Number.isFinite(percent);
   if(valid)_pushSysHistory('cpu',percent);
   rows.push(metricRow('Charge CPU',valid?formatPercent(percent):'mesure en cours...',valid?cpuColor(percent):'','spark_cpu'));
+  const ramPercent=d.ram&&d.ram.percent!==null&&d.ram.percent!==undefined?Number(d.ram.percent):null;
+  const ramValid=ramPercent!==null&&Number.isFinite(ramPercent);
+  if(ramValid)_pushSysHistory('ram',ramPercent);
+  rows.push(metricRow('RAM — utilisée',ramValid?formatPercent(ramPercent):'—',ramValid?'#38bdf8':'','spark_ram'));
+  const emmcPercent=d.emmc&&d.emmc.percent!==null&&d.emmc.percent!==undefined?Number(d.emmc.percent):null;
+  const emmcValid=emmcPercent!==null&&Number.isFinite(emmcPercent);
+  if(emmcValid)_pushSysHistory('emmc',emmcPercent);
+  rows.push(metricRow('eMMC — utilisé',emmcValid?formatPercent(emmcPercent):'—',emmcValid?'#fbbf24':'','spark_emmc'));
   table.innerHTML=rows.length?rows.join(''):'<tr><td colspan="3" class="note">Aucune sonde exposée</td></tr>';
   setTimeout(_redrawSysSparklines,0);
   renderResourceGauge('r2s_ram',d.ram,'RAM — occupée');
@@ -557,42 +566,42 @@ function renderNetworkDiagram(d){
  const deltaAColor=linkColor(healthDelta,healthA);
  const deltaBColor=linkColor(healthDelta,healthB);
  const layout=compact?{
-  viewBox:'0 0 400 840',
+  viewBox:'10 0 380 840',
   images:[
-   {src:'/api/images/nanopi_r2s',x:110,y:40,w:140,h:90,label:'NanoPi',lx:180,ly:25},
-   {src:'/api/images/solaredge_se10k',x:280,y:40,w:60,h:100,label:'SolarEdge',lx:310,ly:25},
-   {src:'/api/images/switch_tenda',x:60,y:220,w:120,h:60,label:'Switch Tenda',lx:120,ly:305},
-   {src:'/api/images/goe_controller',x:220,y:220,w:100,h:70,label:'Go-E Controller',lx:270,ly:315},
+   {src:'/api/images/nanopi_r2s',x:70,y:40,w:140,h:90,label:'NanoPi',lx:140,ly:25},
+   {src:'/api/images/solaredge_se10k',x:230,y:40,w:60,h:100,label:'SolarEdge',lx:260,ly:25},
+   {src:'/api/images/goe_controller',x:300,y:40,w:80,h:65,label:'Go-E Controller',lx:340,ly:25},
+   {src:'/api/images/switch_tenda',x:40,y:220,w:120,h:60,label:'Switch Tenda',lx:80,ly:305},
    {src:'/api/images/switch_delta',x:140,y:360,w:120,h:70,label:'Switch Delta',lx:200,ly:350}
   ],
   links:[
-   {d:'M280 90 H270 V160 H220 V130',color:seNanoColor},
-   {d:'M140 130 V180 H120 V220',color:nanoColor},
-   {d:'M220 250 H180',color:ctrlColor},
-   {d:'M170 280 V320 H140 V360',color:tendaDeltaColor},
-   {d:'M160 430 V480 H105 V540',color:deltaAColor},
-   {d:'M240 430 V500 H295 V540',color:deltaBColor}
+   {d:'M230 90 H220 V160 H180 V130',color:seNanoColor},
+   {d:'M100 130 V220',color:nanoColor},
+   {d:'M340 105 V180 H180 V250 H160',color:ctrlColor},
+   {d:'M150 280 V320 H140 V360',color:tendaDeltaColor},
+   {d:'M160 430 V480 H85 V540',color:deltaAColor},
+   {d:'M240 430 V500 H315 V540',color:deltaBColor}
   ],
   wallboxes:[
-   {name:'A',wall:wallA,x:60,y:540,w:90,h:130,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:40,carY:740,carW:140,carH:70},
-   {name:'B',wall:wallB,x:250,y:540,w:90,h:130,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:220,carY:740,carW:140,carH:70}
+   {name:'A',wall:wallA,x:40,y:540,w:90,h:130,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:20,carY:740,carW:160,carH:70},
+   {name:'B',wall:wallB,x:270,y:540,w:90,h:130,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:220,carY:740,carW:160,carH:70}
   ]
 } : {
   viewBox:'0 0 1200 500',
   images:[
-   {src:'/api/images/nanopi_r2s',x:350,y:40,w:140,h:100,label:'NanoPi R2S',lx:420,ly:25},
-   {src:'/api/images/solaredge_se10k',x:650,y:40,w:70,h:120,label:'Onduleur SolarEdge',lx:685,ly:25},
-   {src:'/api/images/switch_tenda',x:250,y:250,w:140,h:70,label:'Switch Tenda',lx:320,ly:345},
-   {src:'/api/images/goe_controller',x:500,y:250,w:120,h:90,label:'Go-E Controller',lx:560,ly:365},
-   {src:'/api/images/switch_delta',x:900,y:40,w:120,h:80,label:'Switch Delta',lx:960,ly:25}
+   {src:'/api/images/nanopi_r2s',x:250,y:40,w:140,h:100,label:'NanoPi R2S',lx:320,ly:25},
+   {src:'/api/images/solaredge_se10k',x:450,y:40,w:70,h:120,label:'Onduleur SolarEdge',lx:485,ly:25},
+   {src:'/api/images/goe_controller',x:600,y:40,w:120,h:90,label:'Go-E Controller',lx:660,ly:25},
+   {src:'/api/images/switch_tenda',x:200,y:250,w:140,h:70,label:'Switch Tenda',lx:270,ly:345},
+   {src:'/api/images/switch_delta',x:950,y:40,w:120,h:80,label:'Switch Delta',lx:1010,ly:25}
   ],
   links:[
-   {d:'M650 100 H550 V170 H460 V140',color:seNanoColor},
-   {d:'M380 140 V200 H320 V250',color:nanoColor},
-   {d:'M500 285 H390',color:ctrlColor},
-   {d:'M250 285 H200 V390 H740 V80 H900',color:tendaDeltaColor},
-   {d:'M900 100 H870 V230 H800 V240',color:deltaAColor},
-   {d:'M1000 120 V240',color:deltaBColor}
+   {d:'M450 100 H420 V170 H360 V140',color:seNanoColor},
+   {d:'M280 140 V190 H270 V250',color:nanoColor},
+   {d:'M600 130 V200 H340 V250',color:ctrlColor},
+   {d:'M200 285 H150 V390 H740 V80 H950',color:tendaDeltaColor},
+   {d:'M950 100 H920 V230 H800 V240',color:deltaAColor},
+   {d:'M1050 120 V200 H1000 V240',color:deltaBColor}
   ],
   wallboxes:[
    {name:'A',wall:wallA,x:750,y:240,w:100,h:130,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:730,carY:410,carW:140,carH:70},
