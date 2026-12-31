@@ -21,7 +21,7 @@ STATE_FILE = os.environ.get("DELESTAGE_STATE", "/dev/shm/etat_temps_reel.json")
 GOE_IMAGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "goe_core.png")
 IMAGE_FILES = {
     "switch_tenda": ("switch_tenda.png", "image/png"),
-    "nanopi_r2s": ("nanopi_r2s.jpg", "image/jpeg"),
+    "nanopi_r2s": ("nanopi_r2s.png", "image/png"),
     "solaredge_se10k": ("solaredge_se10k.webp", "image/webp"),
     "goe_controller": ("goe_controller.webp", "image/webp"),
     "switch_delta": ("switch_delta.png", "image/png"),
@@ -143,7 +143,7 @@ HTML = r"""<!DOCTYPE html>
 <title>Délestage Bonvillars</title>
 <style>
 body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}h1{font-size:20px}.mode-badge{font-size:20px;line-height:1.2;padding:2px 10px;vertical-align:middle}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tabs{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}.tab,button,.btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 11px;cursor:pointer;text-decoration:none}.tab.active{border-color:#38bdf8;color:#38bdf8}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start}.card{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:13px}.card h2,.card h3{font-size:14px;color:#94a3b8;margin:0 0 9px}.badge{display:inline-block;border:1px solid #475569;border-radius:12px;padding:3px 8px;font-size:12px}.ok{color:#4ade80;border-color:#166534}.warn{color:#fbbf24;border-color:#92400e}.err{color:#f87171;border-color:#991b1b}.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font:12px monospace;line-height:1.2;height:14.4em;min-height:14.4em;overflow-y:auto;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px;border-bottom:1px solid #334155;vertical-align:top}input,select{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:5px;padding:7px;margin:3px 0;max-width:100%}label{display:block;font-size:12px;color:#94a3b8;margin-top:7px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.note{font-size:12px;color:#94a3b8;line-height:1.5}#ramp{white-space:pre-line}pre{white-space:pre-wrap}.danger{color:#f87171}details{margin-top:6px}summary{cursor:pointer;color:#94a3b8}.goe-photo-card{text-align:left;display:flex;gap:12px;align-items:flex-start;min-height:430px}.goe-info{flex:1 1 auto;min-width:0}.goe-photo{position:relative;flex:0 0 clamp(170px,16vw,240px);width:100%;max-width:240px;aspect-ratio:800/1280;margin:0 0 0 auto}.goe-photo img{display:block;width:100%;height:100%}.goe-led{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);background:#2b303a;box-shadow:0 0 3px #0008}.goe-power{position:absolute;right:26%;top:67.8537%;transform:translateY(-50%);color:#fff;font-family:monospace;font-size:clamp(12px,1.2vw,20px);font-weight:700;pointer-events:none;text-align:right;white-space:nowrap;text-shadow:0 1px 2px #000}.photo-details{text-align:left;font-size:13px;line-height:1.55;color:#e2e8f0;margin:0}.wallbox-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:6px 0;font:11px monospace}.wallbox-table td{padding:3px 4px;text-align:center;border-bottom:1px solid #334155}.wallbox-table td:first-child{width:38%;text-align:left}.wallbox-table .wallbox-table-empty{background:transparent;border:0}.wallbox-table .wallbox-table-heading{color:#94a3b8;font-weight:700}.photo-details span[data-photo-status]{font-size:12px;font-weight:700}.photo-legend{font-size:11px;margin-top:8px}.gauge-card{min-width:0;padding:10px}.gauge-legend{margin-bottom:8px}.gauges{display:grid;gap:4px;width:100%}.gauge-row{display:flex;gap:6px;align-items:flex-start;width:100%}.gauge-label{flex:0 0 30px;font-size:12px;color:#94a3b8;padding-top:3px}.gauge-main{flex:1 1 auto;min-width:0}.gauge-track{position:relative;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px}.gauge-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#38bdf8;border-radius:3px 0 0 3px;transition:width .25s}.gauge-fill.warn{background:#fbbf24}.gauge-fill.err{background:#f87171}.gauge-target,.gauge-limit{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fbbf24}.gauge-limit{background:#f87171}.gauge-ticks{position:relative;height:12px;margin-top:1px;font-size:9px;color:#94a3b8}.gauge-tick{position:absolute;transform:translateX(-50%);white-space:nowrap}.gauge-tick:first-child{transform:none}.gauge-tick:last-child{transform:translateX(-100%)}.gauge-value{flex:0 0 64px;text-align:left;font:12px monospace;color:#e2e8f0;white-space:nowrap;padding-top:2px}.logs-card{margin-top:12px}.overview-grid{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}.overview-grid .gauge-card{display:flex;flex-direction:column}.overview-grid .gauge-card .intro-note,.overview-grid .gauge-card .phase-note{margin-top:auto;padding-top:8px}.secondary-grid{grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:stretch;margin-top:16px}.wallbox-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}.secondary-grid .logs-card{margin-top:0;min-height:430px;display:flex;flex-direction:column;align-self:stretch;overflow:auto}.secondary-grid .logs-card .actions{margin-bottom:8px}.secondary-grid .logs-card .logs{flex:1 1 auto;height:14.4em;min-height:14.4em;resize:vertical;overflow-y:auto;overflow-x:hidden}.tags-grid{grid-template-columns:minmax(280px,1fr) minmax(0,2fr);align-items:start}.tags-grid .card{min-width:0}.tags-grid table{table-layout:fixed}.tags-grid td{overflow-wrap:anywhere}.tag-delete{display:inline;margin-left:5px;padding:2px 5px;font-size:11px}button:disabled{cursor:not-allowed;opacity:.45;background:#0f172a;color:#64748b}.history-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}.history-controls label{margin-top:0}@media(max-width:1200px){.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.secondary-grid{grid-template-columns:1fr}.secondary-grid .logs-card{min-height:300px}.goe-photo-card{min-height:360px}}@media(max-width:800px){.overview-grid,.wallbox-pair,.tags-grid{grid-template-columns:1fr}.goe-photo-card{min-height:0;flex-wrap:wrap}.goe-photo{flex-basis:170px;margin:0 auto}.tags-grid{grid-template-columns:1fr}}
-.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:12px}.resource-title{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#cbd5e1;margin-bottom:5px}.resource-bar{display:flex;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:6px;font-size:11px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}.metric-list{display:grid;gap:3px}.metric-row{display:grid;grid-template-columns:auto 1fr;gap:1ch;align-items:baseline}.metric-value{text-align:left;white-space:nowrap;font-weight:600}.sparkline{display:inline-block;vertical-align:middle;margin-left:8px}.cooldown-gauge{height:8px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden;margin:5px 0 8px}.cooldown-fill{height:100%;width:0;background:#fbbf24;transition:width .25s}
+.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:12px}.resource-title{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#cbd5e1;margin-bottom:5px}.resource-bar{display:flex;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:6px;font-size:11px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}.metric-table{width:100%;border-collapse:collapse;table-layout:fixed}.metric-table td{padding:5px 8px;border-bottom:1px solid #334155;vertical-align:middle}.metric-table .metric-label{width:22%;color:#94a3b8}.metric-table .metric-value{width:18%;text-align:left;white-space:nowrap;font-weight:600}.metric-table .metric-chart{width:60%;padding-left:12px}.sparkline{display:block;width:100%;height:24px;min-width:0}@media(max-width:600px){.metric-table .metric-label{width:28%}.metric-table .metric-value{width:22%}.metric-table .metric-chart{width:50%}}.cooldown-gauge{height:8px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden;margin:5px 0 8px}.cooldown-fill{height:100%;width:0;background:#fbbf24;transition:width .25s}
 </style></head><body>
 <div class="top"><h1>⚡ Délestage dynamique — Bonvillars <span id="mode" class="badge mode-badge err">INDISPONIBLE</span></h1></div>
 <div class="tabs">
@@ -161,7 +161,7 @@ body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;
 </div><div class="grid secondary-grid"><div id="wallbox_photos" class="wallbox-pair"></div>
 <div class="card logs-card"><h3>Journaux et traces</h3><div class="actions"><button onclick="chargerLogs()">Actualiser les journaux</button><button onclick="copierLogs()">Copier les journaux</button><button onclick="chargerTrace()">Aperçu CSV — 60 dernières lignes</button><a class="btn" href="/api/trace.csv" download="trace_bonvillars.csv">Télécharger la trace complète CSV</a></div><div id="logs_output" class="logs">En attente...</div><pre id="trace" class="logs" style="display:none"></pre></div></div>
 </section>
-<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Température du NanoPi (SoC)</h3><div id="r2s_temps" class="note metric-list">Lecture...</div><div id="r2s_cpu" class="note metric-list">Charge CPU : lecture...</div><div id="r2s_ram" class="resource-gauge"></div><div id="r2s_emmc" class="resource-gauge"></div></div><div class="card" style="margin-bottom:12px"><h3>Représentation du réseau</h3><div id="network_diagram" style="position:relative;width:100%;min-height:400px;background:#0f172a;border:1px solid #334155;border-radius:8px;overflow:hidden"></div></div><div class="grid" id="health_grid"></div></section>
+<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Température et charge du NanoPi (SoC)</h3><table class="metric-table"><colgroup><col style="width:22%"><col style="width:18%"><col style="width:60%"></colgroup><tbody id="r2s_metrics"><tr><td colspan="3" class="note">Lecture...</td></tr></tbody></table><div id="r2s_ram" class="resource-gauge"></div><div id="r2s_emmc" class="resource-gauge"></div></div><div class="card" style="margin-bottom:12px"><h3>Représentation du réseau</h3><div id="network_diagram" style="width:100%;background:#0f172a;border:1px solid #334155;border-radius:8px;overflow:hidden"></div></div><div class="grid" id="health_grid"></div></section>
 <section id="tags" class="panel"><div class="grid tags-grid"><div class="card"><h3>Enregistrer un tag</h3><label>Serial NFC (hexadécimal)</label><input id="tag_serial" name="nfc_serial" type="text" placeholder="ex. 000000000000b1269277" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" required oninput="updateTagSaveState()"><p id="tag_scan_note" class="note">Un scan récent préremplit le serial ; vous pouvez ensuite choisir son libellé.</p><label>Libellé facultatif</label><input id="tag_label" name="nfc_label" type="text" placeholder="Voiture / utilisateur" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"><label>Mot de passe du compte delestage</label><input id="tag_password" type="password" autocomplete="current-password" required oninput="updateTagSaveState()"><div class="actions"><button id="tag_save" onclick="ajouterTag()" disabled>Enregistrer</button></div><p class="note">Le mot de passe est vérifié sur le NanoPi et n'est jamais enregistré. Tout tag enregistré peut activer l'autoconsommation sur la borne sur laquelle il est scanné.</p><h3>Tags enregistrés</h3><div id="tags_manage">Chargement...</div></div>
 <div class="card"><h3>Historique des scans NFC</h3><div class="history-controls"><div><label for="tag_history_filter">Filtrer par tag ou libellé</label><input id="tag_history_filter" placeholder="Tag ou libellé" autocomplete="off" data-bwignore="true" data-form-type="other" oninput="renderTagsHistory()"></div><div><label for="tag_history_date">Filtrer par date</label><input id="tag_history_date" type="date" onchange="renderTagsHistory()"></div><div><label for="tag_history_sort">Trier par</label><select id="tag_history_sort" onchange="renderTagsHistory()"><option value="date_desc">Date — récent d'abord</option><option value="date_asc">Date — ancien d'abord</option><option value="serial_asc">Tag — A à Z</option><option value="label_asc">Libellé — A à Z</option></select></div></div><div id="tags_history">Chargement...</div></div></div></section>
 <section id="simulation" class="panel"><div class="grid">
@@ -345,7 +345,7 @@ function renderGauges(d){
  document.getElementById('appt_a_gauges').innerHTML=apptA.map((value,index)=>gaugeRow(`appt_a_l${index+1}`,`L${index+1}`,value,35,25,32,5)).join('');
  document.getElementById('appt_b_gauges').innerHTML=apptB.map((value,index)=>gaugeRow(`appt_b_l${index+1}`,`L${index+1}`,value,35,25,32,5)).join('');
 }
-function showTab(id,button){document.querySelectorAll('.panel').forEach(e=>e.classList.remove('active'));document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));document.getElementById(id).classList.add('active');if(button)button.classList.add('active');if(id==='tags')chargerTags();if(id==='simulation'&&simulationToken)refreshSimulationStatus();}
+function showTab(id,button){document.querySelectorAll('.panel').forEach(e=>e.classList.remove('active'));document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));document.getElementById(id).classList.add('active');if(button)button.classList.add('active');if(id==='health'&&latestData)renderNetworkDiagram(latestData);if(id==='tags')chargerTags();if(id==='simulation'&&simulationToken)refreshSimulationStatus();}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function healthLabel(state){const labels={HEALTHY:'SAIN',DEGRADED:'DÉGRADÉ',OFFLINE:'HORS LIGNE',NOT_VERIFIED:'NON VÉRIFIÉ — SIMULATION'};return labels[state]||state||'INDISPONIBLE';}
 function badge(text,state){let cls=state==='HEALTHY'||state===true?'ok':state==='DEGRADED'||state==='NOT_VERIFIED'?'warn':'err';return `<span class="badge ${cls}">${esc(text)}</span>`;}
@@ -388,15 +388,14 @@ async function downloadSimulationPackAfterAuth(){const password=document.getElem
 async function simulationFetch(path){const r=await fetch(path,{headers:{Authorization:'Bearer '+simulationToken},cache:'no-store'});if(r.status===401||r.status===403){lockSimulation();throw new Error('Session dashboard expirée. Reconnectez-vous.');}return r;}
 async function refreshSimulationStatus(){if(!simulationToken)return;try{const r=await simulationFetch('/api/simulation/status');const d=await r.json();if(!r.ok)throw new Error(d.error||'Erreur');document.getElementById('simulation_status').textContent=`État : ${d.state||'IDLE'}\nIP du PC : ${d.peer_ip||'aucune'}\nReconnexion restante : ${d.grace_remaining===null||d.grace_remaining===undefined?'—':Math.ceil(d.grace_remaining)+' s'}`;}catch(e){document.getElementById('simulation_status').textContent=e.message;}}
 async function downloadSimulationPack(){try{const r=await simulationFetch('/api/simulation/pack');if(!r.ok)throw new Error('Téléchargement refusé');const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Delestage-Simulation.bat';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){document.getElementById('simulation_status').textContent=e.message;}}
-const _sysHistory={temps:[],cpu:[]};
-const _SYS_HISTORY_MAX=300;
+const _sysHistory={};
 function _pushSysHistory(key,value){
  if(value===null||value===undefined||!Number.isFinite(Number(value)))return;
- const arr=_sysHistory[key];
+ const arr=_sysHistory[key]||(_sysHistory[key]=[]);
  arr.push({t:Date.now(),v:Number(value)});
  const cutoff=Date.now()-5*60*1000;
  while(arr.length&&arr[0].t<cutoff)arr.shift();
- if(arr.length>_SYS_HISTORY_MAX)arr.splice(0,arr.length-_SYS_HISTORY_MAX);
+ if(arr.length>300)arr.splice(0,arr.length-300);
 }
 function _drawSparkline(canvasId,data,color){
  const canvas=document.getElementById(canvasId);
@@ -413,50 +412,50 @@ function _drawSparkline(canvasId,data,color){
  const cutoff=now-5*60*1000;
  ctx.beginPath();
  ctx.strokeStyle=color;
- ctx.lineWidth=1.5;
+ ctx.lineWidth=2;
  let started=false;
  data.forEach(d=>{
   if(d.t<cutoff)return;
   const x=(d.t-cutoff)/(now-cutoff)*w;
-  const y=h-2-(d.v-min)/range*(h-4);
+  const y=h-3-(d.v-min)/range*(h-6);
   if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);
  });
  ctx.stroke();
 }
 function metricRow(label,value,color,sparkId){
  const style=color?' style="color:'+color+'"':'';
- const spark=sparkId?`<canvas id="${sparkId}" class="sparkline" width="80" height="20"></canvas>`:'';
- return `<div class="metric-row"><span>${esc(label)}</span><span class="metric-value"${style}>${esc(value)}${spark}</span></div>`;
+ const spark=sparkId?`<canvas id="${sparkId}" class="sparkline" width="600" height="28"></canvas>`:'';
+ return `<tr><td class="metric-label">${esc(label)}</td><td class="metric-value"${style}>${esc(value)}</td><td class="metric-chart">${spark}</td></tr>`;
 }
 function cpuColor(value){const number=Number(value);if(!Number.isFinite(number))return '';return number>=80?'#f87171':number>=50?'#fbbf24':'#4ade80';}
 async function majSysTemp(){
- const box=document.getElementById('r2s_temps');
- if(!box)return;
+ const table=document.getElementById('r2s_metrics');
+ if(!table)return;
  try{
   const r=await fetch('/api/sys',{cache:'no-store'});
-  if(!r.ok){box.textContent='HTTP '+r.status;return;}
+  if(!r.ok){table.innerHTML=`<tr><td colspan="3" class="note">HTTP ${r.status}</td></tr>`;return;}
   const d=await r.json();
-  if(!d.temps||!d.temps.length){box.textContent='Aucune sonde exposée';}
-  else{
-   box.innerHTML=d.temps.map((z,i)=>{
-    const col=z.c>=75?'#f87171':z.c>=60?'#fbbf24':'#4ade80';
-    const lbl=z.name.replace(/-thermal$/i,'').toUpperCase();
-    _pushSysHistory('temps',z.c);
-    return metricRow(lbl,`${z.c.toFixed(1)} °C`,col,'spark_temps');
-   }).join('');
-   setTimeout(()=>_drawSparkline('spark_temps',_sysHistory.temps,'#38bdf8'),0);
-  }
-  const cpu=document.getElementById('r2s_cpu');
-  if(cpu){
-   const percent=d.cpu&&d.cpu.percent!==null&&d.cpu.percent!==undefined?Number(d.cpu.percent):null;
-   const valid=percent!==null&&Number.isFinite(percent);
-   if(valid)_pushSysHistory('cpu',percent);
-   cpu.innerHTML=metricRow('Charge CPU',valid?formatPercent(percent):'mesure en cours...',valid?cpuColor(percent):'','spark_cpu');
-   setTimeout(()=>_drawSparkline('spark_cpu',_sysHistory.cpu,'#fbbf24'),0);
-  }
+  const rows=[];
+  const temps=Array.isArray(d.temps)?d.temps:[];
+  temps.forEach((z,i)=>{
+   const col=z.c>=75?'#f87171':z.c>=60?'#fbbf24':'#4ade80';
+   const lbl=z.name.replace(/-thermal$/i,'').toUpperCase();
+   const key=`temp_${i}`;
+   _pushSysHistory(key,z.c);
+   rows.push(metricRow(lbl,`${z.c.toFixed(1)} °C`,col,`spark_${key}`));
+  });
+  const percent=d.cpu&&d.cpu.percent!==null&&d.cpu.percent!==undefined?Number(d.cpu.percent):null;
+  const valid=percent!==null&&Number.isFinite(percent);
+  if(valid)_pushSysHistory('cpu',percent);
+  rows.push(metricRow('Charge CPU',valid?formatPercent(percent):'mesure en cours...',valid?cpuColor(percent):'','spark_cpu'));
+  table.innerHTML=rows.length?rows.join(''):'<tr><td colspan="3" class="note">Aucune sonde exposée</td></tr>';
+  setTimeout(()=>{
+   temps.forEach((z,i)=>_drawSparkline(`spark_temp_${i}`,_sysHistory[`temp_${i}`],'#38bdf8'));
+   if(valid)_drawSparkline('spark_cpu',_sysHistory.cpu,'#fbbf24');
+  },0);
   renderResourceGauge('r2s_ram',d.ram,'RAM — occupée');
   renderResourceGauge('r2s_emmc',d.emmc,'eMMC — utilisé');
- }catch(e){box.textContent='Erreur lecture : '+e.message;}
+ }catch(e){table.innerHTML=`<tr><td colspan="3" class="note err">Erreur lecture : ${esc(e.message)}</td></tr>`;}
 }
 function renderNetworkDiagram(d){
  const container=document.getElementById('network_diagram');
@@ -468,75 +467,117 @@ function renderNetworkDiagram(d){
  const healthCtrl=d.health_ctrl||'INDISPONIBLE';
  const healthA=wallA&&wallA.health?wallA.health.state:'INDISPONIBLE';
  const healthB=wallB&&wallB.health?wallB.health.state:'INDISPONIBLE';
- const lineColor=state=>state==='HEALTHY'?'#4ade80':state==='DEGRADED'?'#fbbf24':'#f87171';
- const connected=w=>w&&(w.car_present===true||(Number(w.car_state)>=2&&Number(w.car_state)<=4));
- const charging=w=>{if(!w||!connected(w))return false;const off=w.setpoint&&(w.actual?Number(w.actual['337']||w.actual[337])===1:Boolean(w.setpoint.off));if(off)return false;const currents=Array.isArray(w.currents)?w.currents:[0,0,0];return w.current_valid&&currents.some(v=>Number(v)>0.2);};
- const phases=w=>{if(!w||!w.setpoint)return 0;const actual=w.actual&&(w.actual['332']!==undefined?w.actual['332']:w.actual[332]);return actual!==undefined?Number(actual):Number(w.setpoint.phases);};
- const carA=connected(wallA);
- const carB=connected(wallB);
- const chargeA=charging(wallA);
- const chargeB=charging(wallB);
- const phasesA=phases(wallA);
- const phasesB=phases(wallB);
- const img=(name,src,x,y,w,h)=>`<img src="${src}" style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;object-fit:contain;">`;
- const label=(text,x,y,size,color)=>{const c=color||'#e2e8f0';return `<div style="position:absolute;left:${x}px;top:${y}px;font-size:${size||12}px;color:${c};font-weight:600;text-align:center;transform:translateX(-50%);white-space:nowrap;">${esc(text)}</div>`;};
- const line=(x1,y1,x2,y2,color,width)=>`<svg style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${width||2}"/></svg>`;
- let html='';
- const W=container.clientWidth||800;
- const H=400;
- const cx=W/2;
- html+=img('solaredge','/api/images/solaredge_se10k',20,20,60,120);
- html+=label('Onduleur SolarEdge',50,150,11);
- html+=img('nanopi','/api/images/nanopi_r2s',150,60,100,80);
- html+=label('NanoPi R2S',200,150,11);
- html+=img('tenda','/api/images/switch_tenda',150,180,120,60);
- html+=label('Switch Tenda',210,250,11);
- html+=img('controller','/api/images/goe_controller',320,60,100,80);
- html+=label('Go-E Controller',370,150,11);
- html+=img('delta','/api/images/switch_delta',500,60,100,60);
- html+=label('Switch Delta',550,130,11);
- const borneY=180;
- const borneAx=cx+100;
- const borneBx=cx+280;
- html+=`<div style="position:absolute;left:${borneAx-40}px;top:${borneY}px;width:80px;height:120px;background:#1a1a2e;border:2px solid #334155;border-radius:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;"><div style="font-size:28px;font-weight:700;color:#e2e8f0;">A</div><div id="net_leds_A" style="display:flex;gap:3px;margin-top:8px;"></div></div>`;
- html+=`<div style="position:absolute;left:${borneBx-40}px;top:${borneY}px;width:80px;height:120px;background:#1a1a2e;border:2px solid #334155;border-radius:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;"><div style="font-size:28px;font-weight:700;color:#e2e8f0;">B</div><div id="net_leds_B" style="display:flex;gap:3px;margin-top:8px;"></div></div>`;
- html+=label('Borne A',borneAx,310,12);
- html+=label('Borne B',borneBx,310,12);
- if(carA)html+=img('teslaA','/api/images/tesla_model3',borneAx-60,340,120,60);
- if(carB)html+=img('teslaB','/api/images/tesla_model3',borneBx-60,340,120,60);
  const healthNano=d.health_nano||'HEALTHY';
  const healthTenda=d.health_tenda||'HEALTHY';
  const healthDelta=d.health_delta||'HEALTHY';
+ const lineColor=state=>state==='HEALTHY'?'#4ade80':state==='DEGRADED'?'#fbbf24':'#f87171';
  const linkColor=(...states)=>{
   const worst=states.includes('OFFLINE')||states.includes('INDISPONIBLE')?'OFFLINE':states.includes('DEGRADED')?'DEGRADED':states.includes('NOT_VERIFIED')?'NOT_VERIFIED':'HEALTHY';
   return lineColor(worst);
  };
- const seTendaColor=linkColor(healthSE,healthTenda);
- const nanoTendaColor=linkColor(healthNano,healthTenda);
- const ctrlTendaColor=linkColor(healthCtrl,healthTenda);
+ const connected=w=>w&&(w.car_present===true||(Number(w.car_state)>=2&&Number(w.car_state)<=4));
+ const charging=w=>{
+  if(!w||!connected(w))return false;
+  const off=w.setpoint&&(w.actual?Number(w.actual['337']||w.actual[337])===1:Boolean(w.setpoint.off));
+  if(off)return false;
+  const currents=Array.isArray(w.currents)?w.currents:[0,0,0];
+  return w.current_valid&&currents.some(value=>Number(value)>0.2);
+ };
+ const phases=w=>{
+  if(!w||!w.setpoint)return 0;
+  const actual=w.actual&&(w.actual['332']!==undefined?w.actual['332']:w.actual[332]);
+  return actual!==undefined?Number(actual):Number(w.setpoint.phases);
+ };
+ const carA=connected(wallA);
+ const carB=connected(wallB);
+ const compact=container.clientWidth<650;
+ const seColor=linkColor(healthSE,healthTenda);
+ const nanoColor=linkColor(healthNano,healthTenda);
+ const ctrlColor=linkColor(healthCtrl,healthTenda);
  const tendaDeltaColor=linkColor(healthTenda,healthDelta);
  const deltaAColor=linkColor(healthDelta,healthA);
  const deltaBColor=linkColor(healthDelta,healthB);
- html+=line(80,80,150,210,seTendaColor,2);
- html+=line(200,140,200,180,nanoTendaColor,2);
- html+=line(270,210,320,100,ctrlTendaColor,2);
- html+=line(270,210,500,90,tendaDeltaColor,2);
- html+=line(550,120,borneAx,180,deltaAColor,2);
- html+=line(550,120,borneBx,180,deltaBColor,2);
- if(carA){
-  const n=chargeA?phasesA:0;
-  for(let i=0;i<n;i++)html+=line(borneAx-10+i*10,300,borneAx-10+i*10,340,'#fbbf24',2);
- }
- if(carB){
-  const n=chargeB?phasesB:0;
-  for(let i=0;i<n;i++)html+=line(borneBx-10+i*10,300,borneBx-10+i*10,340,'#fbbf24',2);
- }
- container.innerHTML=html;
- const ledsA=document.getElementById('net_leds_A');
- const ledsB=document.getElementById('net_leds_B');
- if(ledsA&&wallA){const colors=goeLedColors(wallA,Date.now());ledsA.innerHTML=colors.slice(0,6).map(c=>`<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${c};"></span>`).join('');}
- if(ledsB&&wallB){const colors=goeLedColors(wallB,Date.now());ledsB.innerHTML=colors.slice(0,6).map(c=>`<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${c};"></span>`).join('');}
+ const layout=compact?{
+  viewBox:'0 0 400 700',
+  images:[
+   {src:'/api/images/solaredge_se10k',x:10,y:35,w:50,h:90,label:'SolarEdge',lx:35,ly:25},
+   {src:'/api/images/nanopi_r2s',x:140,y:40,w:90,h:65,label:'NanoPi',lx:185,ly:30},
+   {src:'/api/images/goe_controller',x:280,y:40,w:90,h:65,label:'Go-E Controller',lx:325,ly:30},
+   {src:'/api/images/switch_tenda',x:110,y:200,w:120,h:60,label:'Switch Tenda',lx:170,ly:280},
+   {src:'/api/images/switch_delta',x:270,y:200,w:100,h:60,label:'Switch Delta',lx:320,ly:190}
+  ],
+  links:[
+   {d:'M35 125 V150 H130 V200',color:seColor},
+   {d:'M185 105 V170 H160 V200',color:nanoColor},
+   {d:'M325 105 V180 H180 V200',color:ctrlColor},
+   {d:'M230 230 H270',color:tendaDeltaColor},
+   {d:'M300 260 V320 H125 V380',color:deltaAColor},
+   {d:'M340 260 V340 H285 V380',color:deltaBColor}
+  ],
+  wallboxes:[
+   {name:'A',wall:wallA,x:80,y:380,w:90,h:130,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:55,carY:600,carW:140,carH:70},
+   {name:'B',wall:wallB,x:240,y:380,w:90,h:130,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:215,carY:600,carW:140,carH:70}
+  ]
+ } : {
+  viewBox:'0 0 1000 600',
+  images:[
+   {src:'/api/images/solaredge_se10k',x:30,y:40,w:70,h:120,label:'Onduleur SolarEdge',lx:65,ly:25},
+   {src:'/api/images/nanopi_r2s',x:200,y:50,w:120,h:90,label:'NanoPi R2S',lx:260,ly:35},
+   {src:'/api/images/goe_controller',x:400,y:50,w:120,h:90,label:'Go-E Controller',lx:460,ly:35},
+   {src:'/api/images/switch_delta',x:760,y:50,w:120,h:80,label:'Switch Delta',lx:820,ly:35},
+   {src:'/api/images/switch_tenda',x:200,y:300,w:140,h:70,label:'Switch Tenda',lx:270,ly:395}
+  ],
+  links:[
+   {d:'M65 160 V190 H230 V300',color:seColor},
+   {d:'M270 140 V300',color:nanoColor},
+   {d:'M460 140 V220 H310 V300',color:ctrlColor},
+   {d:'M340 335 H560 V90 H760',color:tendaDeltaColor},
+   {d:'M780 130 V240 H670 V280',color:deltaAColor},
+   {d:'M840 130 V260 H870 V280',color:deltaBColor}
+  ],
+  wallboxes:[
+   {name:'A',wall:wallA,x:620,y:280,w:100,h:140,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:600,carY:500,carW:140,carH:70},
+   {name:'B',wall:wallB,x:820,y:280,w:100,h:140,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:800,carY:500,carW:140,carH:70}
+  ]
+ };
+ const imageSvg=item=>`<image href="${item.src}" x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" preserveAspectRatio="xMidYMid meet"/><text x="${item.lx}" y="${item.ly}" text-anchor="middle" fill="#94a3b8" font-size="${compact?12:14}" font-family="system-ui,sans-serif">${esc(item.label)}</text>`;
+ const wallboxSvg=item=>{
+  const cx=item.x+item.w/2;
+  const cy=item.y+item.h*0.68;
+  const radius=Math.min(item.w,item.h)*0.22;
+  const colors=goeLedColors(item.wall||{name:item.name},Date.now());
+  let leds='';
+  for(let index=0;index<GOE_LED_COUNT;index++){
+   const angle=(index*(360/GOE_LED_COUNT)-90)*Math.PI/180;
+   const x=cx+radius*Math.cos(angle);
+   const y=cy+radius*Math.sin(angle);
+   leds+=`<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${compact?2:2.5}" fill="${colors[index]}"/>`;
+  }
+  return `<g><rect x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" rx="${item.w/2}" fill="#1a1a2e" stroke="#475569" stroke-width="2"/><text x="${cx}" y="${item.y+(compact?32:38)}" text-anchor="middle" fill="#e2e8f0" font-size="${compact?24:28}" font-weight="700" font-family="system-ui,sans-serif">${item.name}</text>${leds}</g>`;
+ };
+ const carSvg=item=>`<image href="/api/images/tesla_model3" x="${item.carX}" y="${item.carY}" width="${item.carW}" height="${item.carH}" preserveAspectRatio="xMidYMid meet"/>`;
+ const carLines=item=>{
+  const count=item.charge?item.phaseCount:0;
+  const center=item.x+item.w/2;
+  const spacing=compact?8:12;
+  let result='';
+  for(let index=0;index<count;index++){
+   const x=center+(index-(count-1)/2)*spacing;
+   result+=`<path d="M${x} ${item.y+item.h} V${item.carY}" fill="none" stroke="#fbbf24" stroke-width="3" stroke-linecap="round"/>`;
+  }
+  return result;
+ };
+ let content='';
+ layout.links.forEach(link=>{content+=`<path d="${link.d}" fill="none" stroke="${link.color}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;});
+ layout.wallboxes.forEach(item=>{content+=carLines(item);});
+ layout.images.forEach(item=>{content+=imageSvg(item);});
+ layout.wallboxes.forEach(item=>{
+  content+=wallboxSvg(item);
+  if(item.car)content+=carSvg(item);
+ });
+ container.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${layout.viewBox}" style="display:block;width:100%;height:auto;max-width:100%;" role="img" aria-label="Schéma du réseau">${content}</svg>`;
 }
+window.addEventListener('resize',()=>{if(latestData)renderNetworkDiagram(latestData);});
 document.getElementById('logs_output').addEventListener('scroll',function(){logsFollow=this.scrollHeight-this.scrollTop-this.clientHeight<24;});
 renderGauges({});renderWallboxPhotos({});renderHealth({});renderTagsManage();renderTagsHistory();updateTagSaveState();setInterval(maj,1000);setInterval(()=>{if(latestData){renderWallboxPhotos(latestData);renderNetworkDiagram(latestData);}},100);setInterval(majSysTemp,5000);setInterval(()=>{if(simulationToken&&document.getElementById('simulation').classList.contains('active'))refreshSimulationStatus();},5000);maj();majSysTemp();chargerTags();
 </script></body></html>"""

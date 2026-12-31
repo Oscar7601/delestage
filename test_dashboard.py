@@ -147,7 +147,9 @@ class DashboardTests(unittest.TestCase):
         self.assertIn('id="tag_label" name="nfc_label" type="text" placeholder="Voiture / utilisateur" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"', text)
         self.assertIn('data-bwignore="true"', text)
         self.assertIn("cpuColor", text)
-        self.assertIn("metric-row", text)
+        self.assertIn("metric-table", text)
+        self.assertIn("metric-chart", text)
+        self.assertIn("viewBox", text)
         self.assertIn("data-photo-cooldown", text)
         self.assertIn("En attente branchement VE", text)
         self.assertIn('id="tag_serial" name="nfc_serial" type="text"', text)
@@ -178,7 +180,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("renderResourceGauge", text)
         self.assertIn("RESOURCE_COLORS", text)
         self.assertIn("formatBytes", text)
-        for element_id in ("r2s_temps", "r2s_cpu", "r2s_ram", "r2s_emmc", "health_grid", "tags_manage", "tags_history", "tag_history_filter", "tag_history_date", "tag_history_sort", "control_unavailable", "control_details"):
+        for element_id in ("r2s_metrics", "r2s_ram", "r2s_emmc", "health_grid", "tags_manage", "tags_history", "tag_history_filter", "tag_history_date", "tag_history_sort", "control_unavailable", "control_details"):
             self.assertIn(f'id="{element_id}"', text)
         for device in ("Onduleur SolarEdge", "Go-E Controller", "Borne Go-E Appt"):
             self.assertIn(device, text)

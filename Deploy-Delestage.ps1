@@ -22,7 +22,7 @@ $files = @(
     "simulation_client.py",
     "goe_core.png",
     "goe_controller.webp",
-    "nanopi_r2s.jpg",
+    "nanopi_r2s.png",
     "solaredge_se10k.webp",
     "switch_delta.png",
     "switch_tenda.png",
