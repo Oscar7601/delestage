@@ -504,16 +504,25 @@ function renderNetworkDiagram(d){
  html+=label('Borne B',borneBx,310,12);
  if(carA)html+=img('teslaA','/api/images/tesla_model3',borneAx-60,340,120,60);
  if(carB)html+=img('teslaB','/api/images/tesla_model3',borneBx-60,340,120,60);
- const seColor=lineColor(healthSE);
- const ctrlColor=lineColor(healthCtrl);
- const tendaColor=lineColor(healthSE==='HEALTHY'&&healthCtrl==='HEALTHY'?'HEALTHY':'DEGRADED');
- const deltaColor=lineColor(healthA==='HEALTHY'&&healthB==='HEALTHY'?'HEALTHY':'DEGRADED');
- html+=line(80,80,150,210,seColor,2);
- html+=line(200,140,200,180,ctrlColor,2);
- html+=line(270,210,320,100,tendaColor,2);
- html+=line(420,100,500,90,tendaColor,2);
- html+=line(550,120,borneAx,180,deltaColor,2);
- html+=line(550,120,borneBx,180,deltaColor,2);
+ const healthNano=d.health_nano||'HEALTHY';
+ const healthTenda=d.health_tenda||'HEALTHY';
+ const healthDelta=d.health_delta||'HEALTHY';
+ const linkColor=(...states)=>{
+  const worst=states.includes('OFFLINE')||states.includes('INDISPONIBLE')?'OFFLINE':states.includes('DEGRADED')?'DEGRADED':states.includes('NOT_VERIFIED')?'NOT_VERIFIED':'HEALTHY';
+  return lineColor(worst);
+ };
+ const seTendaColor=linkColor(healthSE,healthTenda);
+ const nanoTendaColor=linkColor(healthNano,healthTenda);
+ const ctrlTendaColor=linkColor(healthCtrl,healthTenda);
+ const tendaDeltaColor=linkColor(healthTenda,healthDelta);
+ const deltaAColor=linkColor(healthDelta,healthA);
+ const deltaBColor=linkColor(healthDelta,healthB);
+ html+=line(80,80,150,210,seTendaColor,2);
+ html+=line(200,140,200,180,nanoTendaColor,2);
+ html+=line(270,210,320,100,ctrlTendaColor,2);
+ html+=line(270,210,500,90,tendaDeltaColor,2);
+ html+=line(550,120,borneAx,180,deltaAColor,2);
+ html+=line(550,120,borneBx,180,deltaBColor,2);
  if(carA){
   const n=chargeA?phasesA:0;
   for(let i=0;i<n;i++)html+=line(borneAx-10+i*10,300,borneAx-10+i*10,340,'#fbbf24',2);
