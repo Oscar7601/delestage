@@ -1,281 +1,987 @@
 #!/usr/bin/env python3
-import json
 import glob
-import os, gzip, glob
+import gzip
+import json
+import os
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
-TRACE_DIR = "/dev/shm"
-TRACE_COURANTE = "/dev/shm/trace_courante.csv"
+import pam_auth
+from simulation_pack import SessionBusy, SimulationPackManager, WINDOWS_PACK_FILENAME
+from tag_store import TagStore
 
-HTML = r"""<!DOCTYPE html><html lang="fr"><head><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%23f59e0b' d='M36 4L12 36h18l-4 24 26-34H34z'/%3E%3C/svg%3E"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+TRACE_DIR = os.environ.get("DELESTAGE_TRACE_DIR", "/dev/shm")
+TRACE_COURANTE = os.path.join(TRACE_DIR, "trace_courante.csv")
+HISTORY_ENABLED = os.environ.get("DELESTAGE_HISTORY_ENABLED") == "1"
+HISTORY_DIR = os.environ.get("DELESTAGE_HISTORY_DIR", "/opt/delestage/history")
+HISTORY_MAX_POINTS = 2000
+STATE_FILE = os.environ.get("DELESTAGE_STATE", "/dev/shm/etat_temps_reel.json")
+GOE_IMAGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "goe_core.png")
+IMAGE_FILES = {
+    "switch_tenda": ("switch_tenda.png", "image/png"),
+    "nanopi_r2s": ("nanopi_r2s.png", "image/png"),
+    "solaredge_se10k": ("solaredge_se10k.webp", "image/webp"),
+    "goe_controller": ("goe_controller.webp", "image/webp"),
+    "switch_delta": ("switch_delta.png", "image/png"),
+    "tesla_model3": ("tesla_model3.png", "image/png"),
+}
+TAGS_FILE = os.environ.get("DELESTAGE_TAGS", "/opt/delestage/tags.json")
+TAG_STORE = TagStore(TAGS_FILE)
+HOST = os.environ.get("DELESTAGE_DASHBOARD_HOST", "192.168.50.1")
+PORT = int(os.environ.get("DELESTAGE_DASHBOARD_PORT", "80"))
+SIMULATION_MANAGER = SimulationPackManager(
+    state_file=os.environ.get("DELESTAGE_SIMULATION_STATE", "/dev/shm/delestage_simulation_session.json"),
+    pack_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "simulation_client.py"),
+    nano_host=os.environ.get("DELESTAGE_NANOPI_HOST", "192.168.50.1"),
+    nano_port=os.environ.get("DELESTAGE_NANOPI_PORT", str(PORT)),
+)
+
+_CPU_SAMPLE_LOCK = threading.Lock()
+_CPU_SAMPLE = None
+
+
+def _read_cpu_times():
+    with open("/proc/stat", "r", encoding="ascii") as handle:
+        fields = handle.readline().split()
+    if not fields or fields[0] != "cpu" or len(fields) < 5:
+        raise ValueError("stat CPU invalide")
+    values = [int(value) for value in fields[1:]]
+    idle = values[3] + (values[4] if len(values) > 4 else 0)
+    return sum(values), idle
+
+
+def cpu_percent():
+    global _CPU_SAMPLE
+    try:
+        total, idle = _read_cpu_times()
+    except (OSError, ValueError):
+        return None
+    sample = (time.monotonic(), total, idle)
+    with _CPU_SAMPLE_LOCK:
+        previous = _CPU_SAMPLE
+        _CPU_SAMPLE = sample
+        if previous is None:
+            return None
+        elapsed = sample[0] - previous[0]
+        total_delta = sample[1] - previous[1]
+        idle_delta = sample[2] - previous[2]
+        if elapsed <= 0 or total_delta <= 0:
+            return None
+        return round(max(0.0, min(100.0, 100.0 * (total_delta - idle_delta) / total_delta)), 1)
+
+
+def _category(identifier, label, value):
+    return {"id": identifier, "label": label, "value": max(0, int(value))}
+
+
+def memory_resource(values=None):
+    try:
+        if values is None:
+            values = {}
+            with open("/proc/meminfo", "r", encoding="ascii") as handle:
+                for line in handle:
+                    key, raw_value = line.split(":", 1)
+                    values[key] = float(raw_value.strip().split()[0])
+        total = int(float(values.get("MemTotal", 0)) * 1024)
+        if total <= 0:
+            return None
+        free = int(max(0, min(total, float(values.get("MemFree", 0)) * 1024)))
+        cache = int(max(0, min(
+            total - free,
+            (float(values.get("Buffers", 0)) + float(values.get("Cached", 0)) + float(values.get("SReclaimable", 0))) * 1024,
+        )))
+        other = int(max(0, min(
+            total - free - cache,
+            (float(values.get("Slab", 0)) - float(values.get("SReclaimable", 0)) + float(values.get("Shmem", 0))) * 1024,
+        )))
+        used = max(0, total - free - cache - other)
+        return {
+            "total": total,
+            "percent": round(100.0 * (total - free) / total, 1),
+            "categories": [
+                _category("used", "Utilisée", used),
+                _category("cache", "Cache / tampons", cache),
+                _category("other", "Autres", other),
+                _category("free", "Libre", free),
+            ],
+        }
+    except (OSError, TypeError, ValueError, KeyError, IndexError):
+        return None
+
+
+def storage_resource(usage=None):
+    try:
+        if usage is None:
+            usage = os.statvfs("/")
+        fragment = usage.f_frsize or usage.f_bsize
+        total = int(usage.f_blocks * fragment)
+        if total <= 0:
+            return None
+        free = int(max(0, min(total, usage.f_bavail * fragment)))
+        reserved = int(max(0, min(total - free, (usage.f_bfree - usage.f_bavail) * fragment)))
+        used = int(max(0, min(total - free - reserved, (usage.f_blocks - usage.f_bfree) * fragment)))
+        other = max(0, total - used - reserved - free)
+        return {
+            "total": total,
+            "percent": round(100.0 * (total - free) / total, 1),
+            "categories": [
+                _category("used", "Utilisé", used),
+                _category("reserved", "Réservé système", reserved),
+                _category("other", "Autres", other),
+                _category("free", "Libre", free),
+            ],
+        }
+    except (OSError, TypeError, ValueError, AttributeError):
+        return None
+
+
+HTML = r"""<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230f172a'/%3E%3Cpath d='M36 4 12 36h16l-4 24 28-34H36z' fill='%23fbbf24'/%3E%3C/svg%3E">
 <title>Délestage Bonvillars</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}
-.top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #334155;padding-bottom:12px;margin-bottom:16px;flex-wrap:wrap;gap:8px}
-.badge{background:#1e293b;padding:4px 10px;border-radius:12px;font-size:13px;border:1px solid #334155}
-.ok{color:#4ade80;border-color:#166534}.err{color:#f87171;border-color:#991b1b}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:16px}
-.card{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:14px;margin-bottom:14px}
-.card h3{margin:0 0 10px 0;font-size:15px;color:#94a3b8;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
-.val{font-size:22px;font-weight:700;margin-bottom:8px}
-.bar-bg{position:relative;background:#0f172a;height:8px;border-radius:4px;overflow:hidden;margin:4px 0 8px 0}.mk{position:absolute;top:0;bottom:0;width:2px;pointer-events:none}.scale-note{font-size:11px;color:#94a3b8;margin-top:2px}
-.bar{height:100%;background:#38bdf8;transition:width .3s}
-.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font-family:monospace;font-size:12px;height:210px;overflow-y:auto;white-space:pre-wrap}
-.actions{display:flex;gap:8px;flex-wrap:wrap}
-.btn{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;text-decoration:none}
-.btn:hover{border-color:#38bdf8;color:#38bdf8}
+body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}h1{font-size:20px}.mode-badge{font-size:20px;line-height:1.2;padding:2px 10px;vertical-align:middle}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tabs{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}.tab,button,.btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 11px;cursor:pointer;text-decoration:none}.tab.active{border-color:#38bdf8;color:#38bdf8}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start}.card{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:13px}.card h2,.card h3{font-size:14px;color:#94a3b8;margin:0 0 9px}.badge{display:inline-block;border:1px solid #475569;border-radius:12px;padding:3px 8px;font-size:12px}.ok{color:#4ade80;border-color:#166534}.warn{color:#fbbf24;border-color:#92400e}.err{color:#f87171;border-color:#991b1b}.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font:12px monospace;line-height:1.2;height:14.4em;min-height:14.4em;overflow-y:auto;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px;border-bottom:1px solid #334155;vertical-align:top}input,select{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:5px;padding:7px;margin:3px 0;max-width:100%}label{display:block;font-size:12px;color:#94a3b8;margin-top:7px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.note{font-size:12px;color:#94a3b8;line-height:1.5}#ramp{white-space:pre-line}pre{white-space:pre-wrap}.danger{color:#f87171}details{margin-top:6px}summary{cursor:pointer;color:#94a3b8}.goe-photo-card{text-align:left;display:flex;gap:12px;align-items:flex-start;min-height:430px}.goe-info{flex:1 1 auto;min-width:0}.goe-photo{position:relative;flex:0 0 clamp(170px,16vw,240px);width:100%;max-width:240px;aspect-ratio:800/1280;margin:0 0 0 auto}.goe-photo img{display:block;width:100%;height:100%}.goe-led{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);background:#2b303a;box-shadow:0 0 3px #0008}.goe-power{position:absolute;right:26%;top:67.8537%;transform:translateY(-50%);color:#fff;font-family:monospace;font-size:clamp(12px,1.2vw,20px);font-weight:700;pointer-events:none;text-align:right;white-space:nowrap;text-shadow:0 1px 2px #000}.photo-details{text-align:left;font-size:13px;line-height:1.55;color:#e2e8f0;margin:0}.wallbox-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:6px 0;font:11px monospace}.wallbox-table td{padding:3px 4px;text-align:center;border-bottom:1px solid #334155}.wallbox-table td:first-child{width:38%;text-align:left}.wallbox-table .wallbox-table-empty{background:transparent;border:0}.wallbox-table .wallbox-table-heading{color:#94a3b8;font-weight:700}.photo-details span[data-photo-status]{font-size:12px;font-weight:700}.photo-legend{font-size:11px;margin-top:8px}.gauge-card{min-width:0;padding:10px}.gauge-legend{margin-bottom:8px}.gauges{display:grid;gap:4px;width:100%}.gauge-row{display:flex;gap:6px;align-items:flex-start;width:100%}.gauge-label{flex:0 0 30px;font-size:12px;color:#94a3b8;padding-top:3px}.gauge-main{flex:1 1 auto;min-width:0}.gauge-track{position:relative;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px}.gauge-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#38bdf8;border-radius:3px 0 0 3px;transition:width .25s}.gauge-fill.warn{background:#fbbf24}.gauge-fill.err{background:#f87171}.gauge-target,.gauge-limit{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fbbf24}.gauge-limit{background:#f87171}.gauge-ticks{position:relative;height:12px;margin-top:1px;font-size:9px;color:#94a3b8}.gauge-tick{position:absolute;transform:translateX(-50%);white-space:nowrap}.gauge-tick:first-child{transform:none}.gauge-tick:last-child{transform:translateX(-100%)}.gauge-value{flex:0 0 64px;text-align:left;font:12px monospace;color:#e2e8f0;white-space:nowrap;padding-top:2px}.logs-card{margin-top:12px}.overview-grid{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}.overview-grid .gauge-card{display:flex;flex-direction:column}.overview-grid .gauge-card .intro-note,.overview-grid .gauge-card .phase-note{margin-top:auto;padding-top:8px}.secondary-grid{grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:stretch;margin-top:16px}.wallbox-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}.secondary-grid .logs-card{margin-top:0;min-height:430px;display:flex;flex-direction:column;align-self:stretch;overflow:auto}.secondary-grid .logs-card .actions{margin-bottom:8px}.secondary-grid .logs-card .logs{flex:1 1 auto;height:14.4em;min-height:14.4em;resize:vertical;overflow-y:auto;overflow-x:hidden}.tags-grid{grid-template-columns:minmax(280px,1fr) minmax(0,2fr);align-items:start}.tags-grid .card{min-width:0}.tags-grid table{table-layout:fixed}.tags-grid td{overflow-wrap:anywhere}.tag-delete{display:inline;margin-left:5px;padding:2px 5px;font-size:11px}button:disabled{cursor:not-allowed;opacity:.45;background:#0f172a;color:#64748b}.history-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}.history-controls label{margin-top:0}@media(max-width:1200px){.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.secondary-grid{grid-template-columns:1fr}.secondary-grid .logs-card{min-height:300px}.goe-photo-card{min-height:360px}}@media(max-width:800px){.overview-grid,.wallbox-pair,.tags-grid{grid-template-columns:1fr}.goe-photo-card{min-height:0;flex-wrap:wrap}.goe-photo{flex-basis:170px;margin:0 auto}.tags-grid{grid-template-columns:1fr}}
+.resource-row td{padding-top:0;border-bottom:0}.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:4px}.resource-title{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:#cbd5e1;margin-bottom:2px}.resource-bar{display:flex;height:10px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:3px 8px;margin-top:3px;font-size:9px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}#health .card{padding:10px}#health .card h3{margin-bottom:6px}.metric-table{width:100%;border-collapse:collapse;table-layout:fixed}.metric-table td{padding:2px 8px;border-bottom:1px solid #334155;vertical-align:middle}.metric-table .metric-label{width:22%;color:#94a3b8}.metric-table .metric-value{width:18%;text-align:left;white-space:nowrap;font-weight:600}.metric-table .metric-chart{width:60%;padding-left:12px}.sparkline{display:block;width:100%;height:36px;min-width:0}@media(max-width:600px){.metric-table .metric-label{width:28%}.metric-table .metric-value{width:22%}.metric-table .metric-chart{width:50%}}#network_diagram{display:flex;justify-content:center}#network_diagram svg{max-height:calc(100vh - 440px)}@media(max-width:650px){#network_diagram svg{max-height:none}}.cooldown-gauge{height:8px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden;margin:5px 0 8px}.cooldown-fill{height:100%;width:0;background:#fbbf24;transition:width .25s}
 </style></head><body>
-<div class="top"><div><strong>⚡ Délestage Dynamique — Bonvillars</strong> <span id="mode" class="badge">...</span></div>
+<div class="top"><h1>⚡ Délestage dynamique — Bonvillars <span id="mode" class="badge mode-badge err">INDISPONIBLE</span></h1></div>
+<div class="tabs">
+<button class="tab active" onclick="showTab('overview',this)">Vue d'ensemble</button>
+<button class="tab" onclick="showTab('health',this)">Santé</button>
+<button class="tab" onclick="showTab('tags',this)">Tags NFC</button>
+<button class="tab" onclick="showTab('simulation',this)">Mode simulation</button>
+<!-- HISTORY_TAB -->
 </div>
-<div class="grid">
-<div style="display:flex;flex-direction:column;gap:14px;height:100%"><div class="card" style="flex:1"><h3>INTRO GÉNÉRALE (0–63 A)</h3><div id="intro" class="val">-- / -- / -- A</div>
-<div>L1: <span id="il1">0</span>A<div class="bar-bg"><div id="bl1" class="bar"></div><div class="mk" style="left:76.19%;background:#f59e0b" title="Cible automate 48 A"></div><div class="mk" style="left:79.37%;background:#ef4444" title="Fusibles 50 A"></div></div></div>
-<div>L2: <span id="il2">0</span>A<div class="bar-bg"><div id="bl2" class="bar"></div><div class="mk" style="left:76.19%;background:#f59e0b" title="Cible automate 48 A"></div><div class="mk" style="left:79.37%;background:#ef4444" title="Fusibles 50 A"></div></div></div>
-<div>L3: <span id="il3">0</span>A<div class="bar-bg"><div id="bl3" class="bar"></div><div class="mk" style="left:76.19%;background:#f59e0b" title="Cible automate 48 A"></div><div class="mk" style="left:79.37%;background:#ef4444" title="Fusibles 50 A"></div></div></div><div class="scale-note">Cible automate : <span style="color:#f59e0b">48 A</span> · Fusibles : <span style="color:#ef4444">50 A</span> · Échelle : 63 A</div></div><div class="card" style="display:flex;flex-direction:column;justify-content:center;gap:8px"><h3 style="margin-bottom:2px">STATUTS DE CONNEXION</h3><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start"><span id="s_se" class="badge">Onduleur SolarEdge</span><span id="s_ctrl" class="badge">go-e Controller</span></div></div><div class="card" style="display:flex;flex-direction:column;justify-content:center;gap:6px"><h3 style="margin-bottom:2px">TEMPÉRATURE R2S PLUS</h3><div id="r2s_temps" style="font:600 12px monospace;color:#94a3b8">Lecture...</div></div></div>
-<div class="card"><h3>APPT A (0–32 A)</h3><div id="appta" class="val">-- / -- / -- A</div>
-<div>L1: <span id="al1">0</span>A<div class="bar-bg"><div id="bal1" class="bar"></div><div class="mk" style="left:78.13%;background:#f59e0b" title="Cible automate 25 A"></div></div></div>
-<div>L2: <span id="al2">0</span>A<div class="bar-bg"><div id="bal2" class="bar"></div><div class="mk" style="left:78.13%;background:#f59e0b" title="Cible automate 25 A"></div></div></div>
-<div>L3: <span id="al3">0</span>A<div class="bar-bg"><div id="bal3" class="bar"></div><div class="mk" style="left:78.13%;background:#f59e0b" title="Cible automate 25 A"></div></div></div><div class="scale-note">Cible automate : <span style="color:#f59e0b">25 A</span> · Disjoncteur : 32 A</div><div style="text-align:center;margin-top:12px;padding-top:10px;border-top:1px solid #334155"><svg id="goe_a" width="140" height="174" viewBox="0 0 165 205"></svg><div id="goe_a_txt" style="font:700 12px monospace;margin-top:2px">0.00 kW | 0.0 A/ph | 3P</div><div style="font-size:11px;color:#94a3b8">Consigne : <span id="ca">--</span></div><div style="margin-top:6px"><span id="s_a" class="badge">Borne go-e A</span></div><span id="ra" style="display:none"></span></div></div>
-<div class="card"><h3>APPT B (0–32 A + Keba)</h3><div id="apptb" class="val">-- / -- / -- A</div>
-<div>L1: <span id="bl1b">0</span>A<div class="bar-bg"><div id="bbl1" class="bar"></div><div class="mk" style="left:78.13%;background:#f59e0b" title="Cible automate 25 A"></div></div></div>
-<div>L2: <span id="bl2b">0</span>A<div class="bar-bg"><div id="bbl2" class="bar"></div><div class="mk" style="left:78.13%;background:#f59e0b" title="Cible automate 25 A"></div></div></div>
-<div>L3: <span id="bl3b">0</span>A<div class="bar-bg"><div id="bbl3" class="bar"></div><div class="mk" style="left:78.13%;background:#f59e0b" title="Cible automate 25 A"></div></div></div><div class="scale-note">Cible automate : <span style="color:#f59e0b">25 A</span> · Disjoncteur : 32 A</div><div style="text-align:center;margin-top:12px;padding-top:10px;border-top:1px solid #334155"><svg id="goe_b" width="140" height="174" viewBox="0 0 165 205"></svg><div id="goe_b_txt" style="font:700 12px monospace;margin-top:2px">0.00 kW | 0.0 A/ph | 3P</div><div style="font-size:11px;color:#94a3b8">Consigne : <span id="cb">--</span></div><div style="margin-top:6px"><span id="s_b" class="badge">Borne go-e B</span></div><span id="rb" style="display:none"></span></div></div>
-
-</div>
-<div class="card">
-<h3><span>JOURNAL TEMPS RÉEL &amp; TRACE AUDIT (72 H RAM)</span>
-<span class="actions">
-<button type="button" class="btn" onclick="copierLogs()">Copier le journal</button>
-<button type="button" class="btn" onclick="chargerApercuTrace()">Aperçu 60 dernières lignes CSV</button>
-<a class="btn" href="/api/trace.csv" download="trace_bonvillars.csv">Télécharger CSV (72 h)</a>
-</span></h3>
-<div id="logs" class="logs">En attente...</div>
-<pre id="trace_preview" class="logs" style="display:none;margin-top:10px;height:180px"></pre>
-</div>
+<section id="overview" class="panel active"><div class="grid overview-grid">
+<div class="card gauge-card"><h3>Introduction générale</h3><p class="note gauge-legend">Cible logicielle <strong>48 A</strong> · limite physique <strong>50 A</strong><br>Échelle 0–63 A · graduations 10 A</p><div id="intro_gauges" class="gauges"></div><p class="note intro-note">Négatif = injection réseau</p></div>
+<div class="card gauge-card"><h3>Appartement A</h3><p class="note gauge-legend">Cible <strong>25 A</strong> · limite <strong>32 A</strong><br>Échelle 0–35 A · graduations 5 A</p><div id="appt_a_gauges" class="gauges"></div><p class="note phase-note">Borne A en monophasé ==&gt; <strong>L2</strong></p></div>
+<div class="card gauge-card"><h3>Appartement B</h3><p class="note gauge-legend">Cible <strong>25 A</strong> · limite <strong>32 A</strong><br>Échelle 0–35 A · graduations 5 A</p><div id="appt_b_gauges" class="gauges"></div><p class="note phase-note">Borne B en monophasé ==&gt; <strong>L3</strong><br>Keba en monophasé ==&gt; <strong>L1</strong></p></div>
+<div class="card" id="control_card"><h3>Contrôle</h3><p id="control_unavailable" class="note">Contrôleur inactif : aucune décision à afficher.</p><div id="control_details" style="display:none"><p id="reason" class="note"></p><p id="ramp" class="note"></p><p id="cycle" class="note"></p></div></div>
+</div><div class="grid secondary-grid"><div id="wallbox_photos" class="wallbox-pair"></div>
+<div class="card logs-card"><h3>Journaux et traces</h3><div class="actions"><button onclick="chargerLogs()">Actualiser les journaux</button><button onclick="copierLogs()">Copier les journaux</button><button onclick="chargerTrace()">Aperçu CSV — 60 dernières lignes</button><a class="btn" href="/api/trace.csv" download="trace_bonvillars.csv">Télécharger la trace complète CSV</a></div><div id="logs_output" class="logs">En attente...</div><pre id="trace" class="logs" style="display:none"></pre></div></div>
+</section>
+<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Température, charge et stockage du NanoPi</h3><table class="metric-table"><colgroup><col style="width:22%"><col style="width:18%"><col style="width:60%"></colgroup><tbody id="r2s_metrics"><tr><td colspan="3" class="note">Lecture...</td></tr></tbody></table></div><div class="card" style="margin-bottom:12px"><h3>Représentation du réseau</h3><div id="network_diagram" style="width:100%;background:#0f172a;border:1px solid #334155;border-radius:8px;overflow:hidden"></div></div><div class="grid" id="health_grid"></div></section>
+<section id="tags" class="panel"><div class="grid tags-grid"><div class="card"><h3>Enregistrer un tag</h3><label>Serial NFC (hexadécimal)</label><input id="tag_serial" name="nfc_serial" type="text" placeholder="ex. 000000000000b1269277" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" required oninput="updateTagSaveState()"><p id="tag_scan_note" class="note">Un scan récent préremplit le serial ; vous pouvez ensuite choisir son libellé.</p><label>Libellé facultatif</label><input id="tag_label" name="nfc_label" type="text" placeholder="Voiture / utilisateur" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"><label>Mot de passe du compte delestage</label><input id="tag_password" type="password" autocomplete="current-password" required oninput="updateTagSaveState()"><div class="actions"><button id="tag_save" onclick="ajouterTag()" disabled>Enregistrer</button></div><p class="note">Le mot de passe est vérifié sur le NanoPi et n'est jamais enregistré. Tout tag enregistré peut activer l'autoconsommation sur la borne sur laquelle il est scanné.</p><h3>Tags enregistrés</h3><div id="tags_manage">Chargement...</div></div>
+<div class="card"><h3>Historique des scans NFC</h3><div class="history-controls"><div><label for="tag_history_filter">Filtrer par tag ou libellé</label><input id="tag_history_filter" placeholder="Tag ou libellé" autocomplete="off" data-bwignore="true" data-form-type="other" oninput="renderTagsHistory()"></div><div><label for="tag_history_date">Filtrer par date</label><input id="tag_history_date" type="date" onchange="renderTagsHistory()"></div><div><label for="tag_history_sort">Trier par</label><select id="tag_history_sort" onchange="renderTagsHistory()"><option value="date_desc">Date — récent d'abord</option><option value="date_asc">Date — ancien d'abord</option><option value="serial_asc">Tag — A à Z</option><option value="label_asc">Libellé — A à Z</option></select></div></div><div id="tags_history">Chargement...</div></div></div></section>
+<section id="simulation" class="panel"><div class="grid">
+<div class="card" id="simulation_locked"><h3>Mode simulation technicien</h3><p class="note">Le technicien peut lancer le mode simulation en téléchargeant le pack après avoir saisi le mot de passe du compte <strong>delestage</strong>, puis en exécutant le fichier sur son PC.</p><label>Mot de passe du compte delestage</label><input id="simulation_password" type="password" autocomplete="current-password"><div class="actions"><button onclick="downloadSimulationPackAfterAuth()">Télécharger le pack</button></div><p class="note">Après téléchargement, double-cliquez sur <strong>Delestage-Simulation.bat</strong>. Le lanceur extrait le pack dans %TEMP% puis ouvre la GUI avec pyw ou pythonw, sans terminal. Le GUI demande automatiquement le démarrage à l'ouverture ; le dashboard passe à SIMULATION seulement après confirmation du NanoPi. Python 3 avec Tkinter doit être installé sur le PC.</p><p id="simulation_auth_error" class="note err"></p></div>
+<div class="card" id="simulation_unlocked" style="display:none"><h3>Mode simulation</h3><p class="note">Le fichier unique Delestage-Simulation.bat contient la GUI, la photo Go-e Core et l'agent de session. Le PC contacte le NanoPi ; son IP n'est pas configurée à l'avance.</p><div class="actions"><button onclick="downloadSimulationPack()">Télécharger à nouveau</button><button onclick="refreshSimulationStatus()">Actualiser la session</button></div><pre id="simulation_status" class="note">Session non chargée.</pre></div>
+</div></section>
+<!-- HISTORY_PANEL -->
 <script>
-function sb(id,ok,txt){const e=document.getElementById(id);e.textContent=txt+(ok?' OK':' HS');e.className='badge '+(ok?'ok':'err');}
-function bar(id,v,max,warn,crit){const e=document.getElementById(id);if(!e)return;const p=Math.min(100,Math.max(0,(v/max)*100));e.style.width=p+'%';e.style.background=v>=crit?'#ef4444':(v>=warn?'#f59e0b':'#38bdf8');}
-async function copierLogs(){try{await navigator.clipboard.writeText(document.getElementById('logs').textContent);}catch(e){}}
-async function chargerApercuTrace(){
-  const pre=document.getElementById('trace_preview');
-  pre.style.display='block';
-  pre.textContent='Chargement...';
-  try{
-    const r=await fetch('/api/trace_tail',{cache:'no-store'});
-    pre.textContent=await r.text();
-  }catch(e){pre.textContent='Erreur de lecture de la trace.';}
+let simulationToken = null;
+let latestData = null;
+let logsFollow = true;
+let tagsCache = [];
+let nfcScanKeys = {};
+const GOE_LED_COUNT = 24;
+const GOE_IMAGE_WIDTH = 800;
+const GOE_IMAGE_HEIGHT = 1280;
+const GOE_RING_CENTER_X = 399.3186570662448;
+const GOE_RING_CENTER_Y = 868.5275352648889;
+const GOE_RING_RADIUS = 272.443792665552;
+function goeLedStyle(index){const angle=(index*(360/GOE_LED_COUNT)-90)*Math.PI/180;const x=(GOE_RING_CENTER_X+GOE_RING_RADIUS*Math.cos(angle))/GOE_IMAGE_WIDTH*100;const y=(GOE_RING_CENTER_Y+GOE_RING_RADIUS*Math.sin(angle))/GOE_IMAGE_HEIGHT*100;return `left:${x.toFixed(4)}%;top:${y.toFixed(4)}%;`;}
+function goePhotoCard(w){const name=esc(w.name);const leds=Array.from({length:GOE_LED_COUNT},(_,index)=>`<span class="goe-led" style="${goeLedStyle(index)}"></span>`).join('');return `<div class="card goe-photo-card" data-photo-card="${name}"><div class="goe-info"><h3>Borne ${name}</h3><div class="note photo-details"><span class="badge" data-photo-status>Statut : --</span><br><span data-photo-mode>Mode : --</span><br><span data-photo-automate>Mode automate : --</span><br><span data-photo-health>Santé : --</span></div><table class="wallbox-table"><tbody><tr><td class="wallbox-table-empty"></td><td colspan="3" class="wallbox-table-heading">Courants</td></tr><tr><td class="wallbox-table-empty"></td><td>L1</td><td>L2</td><td>L3</td></tr><tr><td>Limite automate</td><td data-table-limit="0">--</td><td data-table-limit="1">--</td><td data-table-limit="2">--</td></tr><tr><td>Mesuré</td><td data-table-measured="0">--</td><td data-table-measured="1">--</td><td data-table-measured="2">--</td></tr><tr><td>Demande VE</td><td data-table-requested="0">--</td><td data-table-requested="1">--</td><td data-table-requested="2">--</td></tr></tbody></table><div class="note photo-details"><span data-photo-api>API : --</span><br><span data-photo-cooldown>Cooldown triphasé : --</span></div><div class="cooldown-gauge" aria-label="Cooldown triphasé"><div class="cooldown-fill" data-photo-cooldown-fill></div></div><p class="note photo-legend">Limite automate = consigne · Mesuré = courant réel · Demande VE = demande véhicule</p></div><div class="goe-photo"><img src="/api/goe-core.png" alt="Go-e Core ${name}">${leds}<div class="goe-power" data-photo-power-value>0.0</div></div></div>`;}
+function wallboxOff(w){if(!w.setpoint)return true;const actual=w.actual?(w.actual['337']!==undefined?w.actual['337']:w.actual[337]):undefined;return actual===undefined?Boolean(w.setpoint.off):Number(actual)===1;}
+function wallboxConnected(w){return w.car_present===true||(Number(w.car_state)>=2&&Number(w.car_state)<=4);}
+function wallboxStatus(w){
+ if(!w)return {text:'Indisponible',cls:'err'};
+ if(w.health&&w.health.state==='OFFLINE')return {text:'Hors-ligne',cls:'err'};
+ if(!w.setpoint)return {text:'Indisponible',cls:'err'};
+ if(!wallboxConnected(w))return {text:'En attente branchement VE',cls:'warn'};
+ if(wallboxOff(w))return {text:'Off',cls:'warn'};
+ const charging=w.current_valid&&Array.isArray(w.currents)&&w.currents.some(value=>Number(value)>0.2);
+ if(charging)return w.mode==='AUTOCONSOMMATION'?{text:'En charge (Autoconsommation)',cls:'ok'}:{text:'En charge (Normal)',cls:'ok'};
+ return {text:'En attente',cls:'warn'};
 }
-async function maj(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json();if(d.intro_l1===undefined)return;
-document.getElementById('mode').textContent=d.mode||'ACTIF';
-sb('s_se',d.ok_se,'Onduleur SolarEdge');sb('s_ctrl',d.ok_ctrl,'go-e Controller');sb('s_a',d.ok_a,'Borne go-e A');sb('s_b',d.ok_b,'Borne go-e B');
-document.getElementById('intro').textContent=`${d.intro_l1.toFixed(1)} / ${d.intro_l2.toFixed(1)} / ${d.intro_l3.toFixed(1)} A`;
-['1','2','3'].forEach(i=>{const v=d['intro_l'+i];document.getElementById('il'+i).textContent=v.toFixed(1);bar('bl'+i,v,63,48,50);});
-document.getElementById('appta').textContent=d.appt_a.map(x=>x.toFixed(1)).join(' / ')+' A';
-[0,1,2].forEach(i=>{document.getElementById('al'+(i+1)).textContent=d.appt_a[i].toFixed(1);bar('bal'+(i+1),d.appt_a[i],32,25,32);});
-document.getElementById('apptb').textContent=d.appt_b.map(x=>x.toFixed(1)).join(' / ')+' A';
-[0,1,2].forEach(i=>{document.getElementById('bl'+(i+1)+'b').textContent=d.appt_b[i].toFixed(1);bar('bbl'+(i+1),d.appt_b[i],32,25,32);});
-document.getElementById('ca').textContent=`${d.cons_a_ph}P / ${d.cons_a_amp}A`;
-document.getElementById('ra').textContent=`${d.reel_a_amp.toFixed(1)}A (${d.reel_a_kw.toFixed(2)} kW)`;
-document.getElementById('cb').textContent=`${d.cons_b_ph}P / ${d.cons_b_amp}A`;
-document.getElementById('rb').textContent=`${d.reel_b_amp.toFixed(1)}A (${d.reel_b_kw.toFixed(2)} kW)`;
-if(d.logs)document.getElementById('logs').textContent=d.logs.join('\n');
-}catch(e){}}
-setInterval(maj,1000);maj();
-
-const _goe = {};
-function _initGoe(id, label) {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.getElementById(id);
-  if (!svg) return;
-  const el = (tag, attrs) => {
-    const e = document.createElementNS(ns, tag);
-    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-    svg.appendChild(e);
-    return e;
-  };
-  el("rect", {x:75, y:2, width:15, height:16, fill:"#22252a"});
-  el("rect", {x:72, y:12, width:21, height:10, fill:"#343840"});
-  el("rect", {x:24, y:20, width:117, height:160, rx:16, ry:16, fill:"#1c1e22"});
-  const t1 = el("text", {x:82.5, y:41, fill:"#d0d4dc", "font-size":13, "font-weight":"bold", "font-family":"Arial,sans-serif", "text-anchor":"middle"});
-  t1.textContent = "go-e";
-  const t2 = el("text", {x:82.5, y:54, fill:"#8a92a0", "font-size":9, "font-family":"Arial,sans-serif", "text-anchor":"middle"});
-  t2.textContent = label;
-  const cx = 82.5, cy = 108;
-  el("circle", {cx, cy, r:39, fill:"#121316", stroke:"#2e323b", "stroke-width":2});
-  el("circle", {cx, cy, r:25, fill:"#23262d", stroke:"#3c414d", "stroke-width":1.5});
-  [[cx-7,cy-13,2.8],[cx+7,cy-13,2.8],[cx-13,cy-2,3.6],[cx,cy-2,3.6],[cx+13,cy-2,3.6],[cx-9,cy+11,3.6],[cx+9,cy+11,3.6]].forEach(([bx,by,br]) => {
-    el("circle", {cx:bx, cy:by, r:br, fill:"#0d0e11", stroke:"#4a505e"});
+function goeBlend(level){const ratio=Math.max(0,Math.min(1,Number(level)||0));const base=[43,48,58];const blue=[51,181,255];return `rgb(${base.map((value,index)=>Math.round(value+(blue[index]-value)*ratio)).join(',')})`;}
+function goeLedColors(w,now){
+ const colors=Array(GOE_LED_COUNT).fill('#2b303a');
+ const setpoint=w.setpoint;
+ if(!setpoint||(w.health&&w.health.state==='OFFLINE'))return colors;
+ const currents=Array.isArray(w.currents)?w.currents:[0,0,0];
+ const maxCurrent=currents.length?Math.max(...currents):0;
+ const connected=wallboxConnected(w);
+ const off=wallboxOff(w);
+ const charging=!off&&connected&&w.current_valid&&maxCurrent>0.2;
+ if(off){
+  const phase=(now%2400)/1000;
+  const level=phase<1.2?phase/1.2:(2.4-phase)/1.2;
+  for(let index=0;index<6;index++)colors[index]=goeBlend(level);
+ }else if(!connected){
+  for(let index=0;index<6;index++)colors[index]='#33b5ff';
+ }else if(!charging){
+  for(let index=0;index<6;index++)colors[index]='#33b5ff';
+ }else{
+  const speed=0.08+0.22*Math.max(0,Math.min(1,(maxCurrent-6)/10));
+  const head=Math.floor((now/1000)*speed*GOE_LED_COUNT)%GOE_LED_COUNT;
+  const actual=w.actual&&(w.actual['332']!==undefined?w.actual['332']:w.actual[332]);
+  const phases=actual!==undefined?Number(actual):Number(setpoint.phases);
+  const heads=phases===1?[head]:[head,(head+8)%GOE_LED_COUNT,(head+16)%GOE_LED_COUNT];
+  for(const center of heads){
+   colors[center]='#33b5ff';
+   colors[(center-1+GOE_LED_COUNT)%GOE_LED_COUNT]='#0077e6';
+   colors[(center-2+GOE_LED_COUNT)%GOE_LED_COUNT]='#0a4a8f';
+  }
+ }
+ return colors;
+}
+function renderCooldown(card,w){
+ const total=Number(w.phase_cooldown_total)||180;
+ const raw=Number(w.phase_cooldown_remaining);
+ const remaining=Number.isFinite(raw)?Math.max(0,Math.min(total,raw)):null;
+ const label=card.querySelector('[data-photo-cooldown]');
+ const fill=card.querySelector('[data-photo-cooldown-fill]');
+ if(!label||!fill)return;
+ if(remaining===null){label.textContent='Cooldown triphasé : --';fill.style.width='0%';return;}
+ if(remaining<=0){label.textContent='Triphasé disponible';fill.style.width='0%';return;}
+ label.textContent=`Cooldown triphasé : ${remaining.toFixed(0)} s / ${total.toFixed(0)} s`;
+ fill.style.width=`${remaining/total*100}%`;
+}
+function wallboxPhaseValues(w,requested){
+ const setpoint=w.setpoint;
+ if(!setpoint)return null;
+ if(!requested&&setpoint.off)return [0,0,0];
+ const raw=requested?w.requested_current:setpoint.amp;
+ const amp=Number(raw);
+ if(raw===null||raw===undefined||raw===''||!Number.isFinite(amp)||amp<0)return null;
+ const phases=requested?(Number(w.requested_phase)||Number(setpoint.phases)):Number(setpoint.phases);
+ if(phases===1){const values=[0,0,0];values[String(w.name).toUpperCase()==='A'?1:2]=amp;return values;}
+ return [amp,amp,amp];
+}
+function wallboxRequestedValues(w){
+ if(Array.isArray(w.requested_currents)&&w.requested_currents.length===3){const values=w.requested_currents.map(value=>Number(value));if(values.every(value=>Number.isFinite(value)&&value>=0))return values;}
+ if(w.requested_current===null||w.requested_current===undefined||w.requested_current==='')return null;
+ return wallboxPhaseValues(w,true);
+}
+function wallboxTableText(value){if(value===null||value===undefined||value==='')return '--';const number=Number(value);return Number.isFinite(number)?number.toFixed(1)+' A':'--';}
+function renderWallboxTable(card,w){
+ const limit=wallboxPhaseValues(w,false);
+ const measured=w.current_valid&&Array.isArray(w.currents)?w.currents.map(value=>Number(value)):null;
+ const requested=wallboxRequestedValues(w);
+ for(const [key,values] of [['limit',limit],['measured',measured],['requested',requested]]){
+  for(let index=0;index<3;index++){
+   const cell=card.querySelector(`[data-table-${key}="${index}"]`);
+   if(cell)cell.textContent=wallboxTableText(values?values[index]:null);
+  }
+ }
+}
+function renderWallboxPhotos(d){
+ d=d||{};
+ const container=document.getElementById('wallbox_photos');
+ const walls=Array.isArray(d.wallboxes)&&d.wallboxes.length?d.wallboxes:[{name:'A'},{name:'B'}];
+ if(!container.children.length)container.innerHTML=walls.map(goePhotoCard).join('');
+ for(const w of walls){
+  const card=Array.from(container.children).find(element=>element.dataset.photoCard===w.name);
+  if(!card)continue;
+  const setpoint=w.setpoint||{phases:3,amp:0,off:true};
+  const currents=Array.isArray(w.currents)?w.currents:[0,0,0];
+  const colors=goeLedColors(w,Date.now());
+  card.querySelectorAll('.goe-led').forEach((led,index)=>{led.style.background=colors[index];});
+  const status=wallboxStatus(w);
+  renderCooldown(card,w);
+  const statusElement=card.querySelector('[data-photo-status]');
+  statusElement.textContent=`Statut : ${status.text}`;
+  statusElement.className=`badge ${status.cls}`;
+  let mode='--';
+  if(w.setpoint){const actual=w.actual&&(w.actual['332']!==undefined?w.actual['332']:w.actual[332]);const phase=actual!==undefined?Number(actual):Number(w.setpoint.phases);mode=phase===1?'Monophasé':'Triphasé';}
+  let power=null;
+  if(w.power_kw!==null&&w.power_kw!==undefined&&Number.isFinite(Number(w.power_kw)))power=Number(w.power_kw);
+  else if(w.current_valid&&Array.isArray(w.currents)){const calculated=w.currents.reduce((total,value)=>total+(Number(value)||0),0)*0.230;power=Number.isFinite(calculated)?calculated:null;}
+  const powerText=power===null?'--.-':power.toFixed(1);
+  card.querySelector('[data-photo-power-value]').textContent=powerText;
+  card.querySelector('[data-photo-mode]').textContent=`Mode : ${mode}`;
+  card.querySelector('[data-photo-automate]').textContent=`Mode automate : ${w.mode||'--'}`;
+  card.querySelector('[data-photo-health]').textContent=`Santé : ${w.health&&w.health.state?healthLabel(w.health.state):'INDISPONIBLE'}`;
+  renderWallboxTable(card,w);
+  const api=w.api||{};
+  const apiValue=value=>value===null||value===undefined||value===''?'—':`${Number(value).toFixed(1)} A`;
+  const apiText=api.valid?`acu ${apiValue(api.allowed_current)} · amp ${apiValue(api.requested_current)}`:(w.simulated?'simulation · API réelle ignorée':'indisponible');
+  card.querySelector('[data-photo-api]').textContent=`API : ${apiText}`;
+ }
+}
+function gaugeValueColor(value,target){
+ if(value===null||value===undefined||value==='')return '#e2e8f0';
+ const numeric=Number(value);
+ const targetNumber=Number(target);
+ if(!Number.isFinite(numeric)||!Number.isFinite(targetNumber)||targetNumber<=0)return '#e2e8f0';
+ const ratio=numeric/targetNumber;
+ if(ratio>=1)return '#f87171';
+ if(ratio>=0.8-1e-9)return '#fbbf24';
+ return '#e2e8f0';
+}
+function gaugeRow(name,label,value,max,target,limit,step,min=0){
+ const numeric=value===null||value===undefined||value===''?null:Number(value);
+ const valid=numeric!==null&&Number.isFinite(numeric);
+ const scaleMin=Number.isFinite(min)?min:0;
+ const range=max-scaleMin;
+ const zero=(0-scaleMin)/range*100;
+ const clamped=valid?Math.max(scaleMin,Math.min(max,numeric)):0;
+ const valuePosition=valid?(clamped-scaleMin)/range*100:zero;
+ const fillLeft=valid&&numeric<0?valuePosition:zero;
+ const fillWidth=valid?Math.abs(valuePosition-zero):0;
+ const ticks=[];
+ for(let current=scaleMin;current<max;current+=step)ticks.push(current);
+ if(max%step===0)ticks.push(max);
+ const tickHtml=ticks.map(tick=>`<span class="gauge-tick" style="left:${(tick-scaleMin)/range*100}%">${tick}</span>`).join('');
+ const display=valid?`${numeric.toFixed(1)} A`:'-- A';
+ const targetPosition=(target-scaleMin)/range*100;
+ const limitPosition=(limit-scaleMin)/range*100;
+ return `<div class="gauge-row" data-gauge="${name}"><span class="gauge-label">${label}</span><div class="gauge-main"><div class="gauge-track" title="Cible ${target} A · limite ${limit} A"><div class="gauge-fill" style="left:${fillLeft.toFixed(4)}%;width:${fillWidth.toFixed(4)}%"></div><span class="gauge-target" style="left:${targetPosition.toFixed(4)}%" title="Cible ${target} A"></span><span class="gauge-limit" style="left:${limitPosition.toFixed(4)}%" title="Limite ${limit} A"></span></div><div class="gauge-ticks">${tickHtml}</div></div><span class="gauge-value" style="color:${gaugeValueColor(value,target)}">${display}</span></div>`;
+}
+function introScaleMin(values){
+ const currents=(values||[]).map(value=>value===null||value===undefined||value===''?null:Number(value)).filter(value=>value!==null&&Number.isFinite(value));
+ if(!currents.length)return 0;
+ return Math.min(0,Math.floor((Math.min(...currents)-2)/10)*10);
+}
+function renderGauges(d){
+ d=d||{};
+ const intro=[d.intro_l1,d.intro_l2,d.intro_l3];
+ const introMin=introScaleMin(intro);
+ const apptA=Array.isArray(d.appt_a)?d.appt_a:[null,null,null];
+ const apptB=Array.isArray(d.appt_b)?d.appt_b:[null,null,null];
+ document.getElementById('intro_gauges').innerHTML=intro.map((value,index)=>gaugeRow(`intro_l${index+1}`,`L${index+1}`,value,63,48,50,10,introMin)).join('');
+ document.getElementById('appt_a_gauges').innerHTML=apptA.map((value,index)=>gaugeRow(`appt_a_l${index+1}`,`L${index+1}`,value,35,25,32,5)).join('');
+ document.getElementById('appt_b_gauges').innerHTML=apptB.map((value,index)=>gaugeRow(`appt_b_l${index+1}`,`L${index+1}`,value,35,25,32,5)).join('');
+}
+function showTab(id,button){document.querySelectorAll('.panel').forEach(e=>e.classList.remove('active'));document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));document.getElementById(id).classList.add('active');if(button)button.classList.add('active');if(id==='health'){if(latestData)renderNetworkDiagram(latestData);_redrawSysSparklines();}if(id==='tags')chargerTags();if(id==='simulation'&&simulationToken)refreshSimulationStatus();}
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function healthLabel(state){const labels={HEALTHY:'SAIN',DEGRADED:'DÉGRADÉ',OFFLINE:'HORS LIGNE',NOT_VERIFIED:'NON VÉRIFIÉ — SIMULATION'};return labels[state]||state||'INDISPONIBLE';}
+function badge(text,state){let cls=state==='HEALTHY'||state===true?'ok':state==='DEGRADED'||state==='NOT_VERIFIED'?'warn':'err';return `<span class="badge ${cls}">${esc(text)}</span>`;}
+function formatBytes(value){if(value===null||value===undefined||value==='')return '—';let number=Number(value);if(!Number.isFinite(number))return '—';const units=['o','Ko','Mo','Go','To'];let index=0;while(number>=1024&&index<units.length-1){number/=1024;index++;}return `${number.toFixed(index?1:0).replace('.',',')} ${units[index]}`;}
+function formatPercent(value){if(value===null||value===undefined||value==='')return '—';const number=Number(value);return Number.isFinite(number)?`${number.toFixed(1).replace('.',',')} %`:'—';}
+const RESOURCE_COLORS={used:'#f87171',cache:'#38bdf8',reserved:'#fbbf24',free:'#4ade80',other:'#94a3b8'};
+function renderResourceGauge(id,resource,label){const box=document.getElementById(id);if(!box)return;if(!resource||!Array.isArray(resource.categories)||!Number(resource.total)){box.innerHTML=`<div class="note">${label} : indisponible</div>`;return;}const total=Number(resource.total);const categories=resource.categories.map(category=>({id:category.id,label:category.label,value:Math.max(0,Number(category.value)||0)}));const color=category=>RESOURCE_COLORS[category.id]||RESOURCE_COLORS.other;const bars=categories.map(category=>`<span class="resource-segment" style="width:${Math.min(100,category.value/total*100).toFixed(4)}%;background:${color(category)}" title="${esc(category.label)} : ${formatBytes(category.value)}"></span>`).join('');const legend=categories.map(category=>`<span><i class="resource-swatch" style="background:${color(category)}"></i>${esc(category.label)} : ${formatBytes(category.value)} (${(category.value/total*100).toFixed(1).replace('.',',')} %)</span>`).join('');box.innerHTML=`<div class="resource-title"><span>${label}</span><strong>${formatPercent(resource.percent)}</strong></div><div class="resource-bar">${bars}</div><div class="resource-legend">${legend}</div>`;}
+function fmtDate(v){return v?new Date(v*1000).toLocaleString('fr-FR'):'Jamais';}
+function dateKey(value){const date=new Date(value*1000);return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;}
+function renderLogs(d){const output=document.getElementById('logs_output');const atBottom=output.scrollHeight-output.scrollTop-output.clientHeight<24;output.textContent=(d.logs||[]).join('\n');if(logsFollow||atBottom)output.scrollTop=output.scrollHeight;}
+function prefillNfcScan(d){const walls=Array.isArray(d.wallboxes)?d.wallboxes:[];let candidate=null;for(const w of walls){const serial=String(w.last_scan_serial||'').trim().toLowerCase();const at=Number(w.last_scan_at)||0;if(!serial||!at)continue;const key=serial+':'+at;if(nfcScanKeys[w.name]===key)continue;nfcScanKeys[w.name]=key;if(!candidate||at>candidate.at)candidate={name:w.name,serial,at};}if(!candidate)return;const input=document.getElementById('tag_serial');if(input){input.value=candidate.serial;updateTagSaveState();}const note=document.getElementById('tag_scan_note');if(note)note.textContent=`Scan borne ${candidate.name} à ${fmtDate(candidate.at)} : serial prérempli, choisissez maintenant son libellé.`;}
+function availablePhasesText(values){const phases=Array.isArray(values)?values:[null,null,null];return [0,1,2].map(index=>{const raw=phases[index];if(raw===null||raw===undefined||raw==='')return '--';const value=Number(raw);return Number.isFinite(value)?Math.max(0,value).toFixed(1):'--';}).join(' / ');}
+function rampText(d){const unavailable=d.envelope_unavailable===true;const title=`Tour de montée : ${d.ramp_turn||'aucun'}${unavailable?'':' · '+(d.constrained?'enveloppe générale contrainte':'enveloppe disponible')}`;const detail=unavailable?"Enveloppe générale indisponible en raison de l'indisponibilité de l'onduleur":`L1/L2/L3 : ${availablePhasesText(d.available_phases)} A`;return `${title}\n${detail}`;}
+async function maj(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json()||{};latestData=d;prefillNfcScan(d);renderGauges(d);renderWallboxPhotos(d);renderHealth(d);renderNetworkDiagram(d);const mode=document.getElementById('mode');const unavailable=document.getElementById('control_unavailable');const details=document.getElementById('control_details');if(d.intro_l1===undefined){mode.style.display='inline-block';mode.textContent='INDISPONIBLE';mode.className='badge mode-badge err';unavailable.style.display='block';details.style.display='none';renderLogs(d);return;}const modeLabel=d.mode==='MODE SIMULATION'?'SIMULATION':d.mode||'ACTIF';mode.style.display='inline-block';mode.textContent=modeLabel;mode.className='badge mode-badge '+(modeLabel==='SIMULATION'?'warn':'ok');unavailable.style.display='none';details.style.display='block';document.getElementById('reason').textContent=d.reason||'';document.getElementById('ramp').textContent=rampText(d);const cycle=document.getElementById('cycle');if(cycle&&d.cycle_duration_s!==undefined&&d.cycle_duration_s!==null){cycle.textContent=`Cycle : ${d.cycle_duration_s.toFixed(2)} s / ${(d.cycle_budget_s||2).toFixed(2)} s · version ${d.version||'--'}`;cycle.className=d.cycle_late?'note err':'note';}renderLogs(d);}catch(e){}}
+function renderHealth(d){
+ d=d||{};
+ const walls=Array.isArray(d.wallboxes)?d.wallboxes:[];
+ const items=[{name:'Onduleur SolarEdge',state:d.health_se||'INDISPONIBLE',health:d.health_se_detail},{name:'Go-E Controller',state:d.health_ctrl||'INDISPONIBLE',health:d.health_ctrl_detail},...['A','B'].map(name=>{const wall=walls.find(w=>w.name===name);return wall?{name:`Borne Go-E Appt ${name}`,state:wall.health?wall.health.state:'INDISPONIBLE',health:wall.health||null,car:wall.car_state,valid:wall.current_valid,mode:wall.mode,setpoint:wall.setpoint,tag:wall.last_scan_serial||wall.last_tag,tag_date:wall.last_scan_at||wall.last_tag_scan}:{name:`Borne Go-E Appt ${name}`,state:'INDISPONIBLE'};})];
+ document.getElementById('health_grid').innerHTML=items.map(x=>{
+  const simulated=d.mode==='SIMULATION'||x.state==='NOT_VERIFIED';
+  const health=simulated?'<p class="note">État réel non vérifié pendant la simulation. Les valeurs de charge affichées sont simulées ; la connexion et la santé réelle des appareils ne sont pas contrôlées.</p>':x.health?`<p class="note">Erreurs lecture : ${x.health.errors} · erreurs écriture : ${x.health.write_errors}<br>Dernière erreur : ${esc(x.health.last_error||'aucune')}<br>Dernière erreur écriture : ${esc(x.health.last_write_error||'aucune')}</p>`:'<p class="note">État de connexion indisponible.</p>';
+  const wall=x.setpoint?`<p class="note">Voiture : ${x.car} · mesure courante : ${x.valid?'valide':'indisponible'}<br>Mode : ${esc(x.mode)} · consigne : ${x.setpoint.phases}P/${x.setpoint.amp}A<br>Dernier scan NFC : ${esc(x.tag||'aucun')} ${x.tag_date?fmtDate(x.tag_date):''}</p>`:'';
+  return `<div class="card"><h3>${esc(x.name)}</h3><p>${badge(healthLabel(x.state),x.state)}</p>${health}${wall}</div>`;
+ }).join('');
+}
+async function chargerLogs(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json()||{};renderLogs(d);}catch(e){document.getElementById('logs_output').textContent='Erreur de lecture des logs';}}
+async function copierLogs(){try{await navigator.clipboard.writeText(document.getElementById('logs_output').textContent);}catch(e){}}
+async function chargerTrace(){const p=document.getElementById('trace');p.style.display='block';p.textContent='Chargement...';try{const r=await fetch('/api/trace_tail',{cache:'no-store'});p.textContent=await r.text();}catch(e){p.textContent='Erreur de lecture de la trace';}}
+async function chargerTags(){try{const r=await fetch('/api/tags',{cache:'no-store'});const d=await r.json();tagsCache=d.tags||[];renderTagsManage();renderTagsHistory();}catch(e){document.getElementById('tags_manage').textContent='Erreur de lecture des tags';document.getElementById('tags_history').textContent='Erreur de lecture de l’historique';}}
+function renderTagsManage(){const container=document.getElementById('tags_manage');const rows=tagsCache.map(tag=>{const count=Number(tag.read_count)|| (tag.history||[]).length;return `<tr><td>${esc(tag.serial)}</td><td>${esc(tag.label||'—')}</td><td>${count}</td><td>${fmtDate(tag.last_used)}<button class="danger tag-delete" onclick="supprimerTag('${esc(tag.serial)}')">Supprimer</button></td></tr>`;}).join('');container.innerHTML=`<table><tr><th>Serial NFC</th><th>Libellé</th><th>Nombre de lectures</th><th>Dernière lecture</th></tr>${rows||'<tr><td colspan="4">Aucun tag enregistré.</td></tr>'}</table>`;}
+function historyEntries(){const rows=[];tagsCache.forEach(tag=>(tag.history||[]).forEach(entry=>rows.push({serial:tag.serial,label:tag.label,wallbox:entry.wallbox,at:Number(entry.at)||0})));return rows;}
+function renderTagsHistory(){const query=document.getElementById('tag_history_filter').value.trim().toLowerCase();const selectedDate=document.getElementById('tag_history_date').value;const sort=document.getElementById('tag_history_sort').value;let rows=historyEntries().filter(row=>(!query||row.serial.toLowerCase().includes(query)||String(row.label).toLowerCase().includes(query))&&(!selectedDate||dateKey(row.at)===selectedDate));if(sort==='date_asc')rows.sort((a,b)=>a.at-b.at);else if(sort==='serial_asc')rows.sort((a,b)=>a.serial.localeCompare(b.serial)||b.at-a.at);else if(sort==='label_asc')rows.sort((a,b)=>String(a.label).localeCompare(String(b.label))||b.at-a.at);else rows.sort((a,b)=>b.at-a.at);const container=document.getElementById('tags_history');container.innerHTML=rows.length?`<table><tr><th>Date</th><th>Tag</th><th>Libellé</th><th>Borne</th></tr>${rows.map(row=>`<tr><td>${fmtDate(row.at)}</td><td>${esc(row.serial)}</td><td>${esc(row.label)}</td><td>${esc(row.wallbox)}</td></tr>`).join('')}</table>`:'<p class="note">Aucun scan ne correspond aux filtres.</p>';}
+function validTagSerial(value){const serial=String(value||'').trim();return serial.length>=4&&serial.length<=20&&serial.length%2===0&&/^[0-9a-fA-F]+$/.test(serial);}
+function updateTagSaveState(){const button=document.getElementById('tag_save');if(!button)return;const serial=document.getElementById('tag_serial').value;const password=document.getElementById('tag_password').value;button.disabled=!validTagSerial(serial)||!password;}
+async function actionTag(action,serial,label){const password=document.getElementById('tag_password').value;if(!password){alert('Saisissez le mot de passe du compte delestage.');return;}try{const r=await fetch('/api/tags',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,serial,label,password})});const d=await r.json();if(!r.ok){alert(d.error||'Action refusée');return;}document.getElementById('tag_password').value='';document.getElementById('tag_serial').value='';document.getElementById('tag_label').value='';updateTagSaveState();await chargerTags();}catch(e){alert('Erreur réseau : '+e.message);}}
+function ajouterTag(){if(document.getElementById('tag_save').disabled)return;actionTag('add',document.getElementById('tag_serial').value.trim(),document.getElementById('tag_label').value.trim());}
+function supprimerTag(serial){if(confirm('Supprimer le tag '+serial+' ?'))actionTag('delete',serial,'');}
+function lockSimulation(){simulationToken=null;document.getElementById('simulation_locked').style.display='block';document.getElementById('simulation_unlocked').style.display='none';}
+async function downloadSimulationPackAfterAuth(){const password=document.getElementById('simulation_password').value;const error=document.getElementById('simulation_auth_error');error.textContent='';if(!password){error.textContent='Saisissez le mot de passe.';return;}try{const r=await fetch('/api/simulation/unlock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password})});const d=await r.json();if(!r.ok){error.textContent=d.error||'Mot de passe invalide';return;}simulationToken=d.token;document.getElementById('simulation_password').value='';document.getElementById('simulation_locked').style.display='none';document.getElementById('simulation_unlocked').style.display='block';await refreshSimulationStatus();await downloadSimulationPack();}catch(e){error.textContent='Erreur réseau : '+e.message;}}
+async function simulationFetch(path){const r=await fetch(path,{headers:{Authorization:'Bearer '+simulationToken},cache:'no-store'});if(r.status===401||r.status===403){lockSimulation();throw new Error('Session dashboard expirée. Reconnectez-vous.');}return r;}
+async function refreshSimulationStatus(){if(!simulationToken)return;try{const r=await simulationFetch('/api/simulation/status');const d=await r.json();if(!r.ok)throw new Error(d.error||'Erreur');document.getElementById('simulation_status').textContent=`État : ${d.state||'IDLE'}\nIP du PC : ${d.peer_ip||'aucune'}\nReconnexion restante : ${d.grace_remaining===null||d.grace_remaining===undefined?'—':Math.ceil(d.grace_remaining)+' s'}`;}catch(e){document.getElementById('simulation_status').textContent=e.message;}}
+async function downloadSimulationPack(){try{const r=await simulationFetch('/api/simulation/pack');if(!r.ok)throw new Error('Téléchargement refusé');const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Delestage-Simulation.bat';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){document.getElementById('simulation_status').textContent=e.message;}}
+const _sysHistory={};
+function _pushSysHistory(key,value){
+ if(value===null||value===undefined||!Number.isFinite(Number(value)))return;
+ const arr=_sysHistory[key]||(_sysHistory[key]=[]);
+ arr.push({t:Date.now(),v:Number(value)});
+ const cutoff=Date.now()-5*60*1000;
+ while(arr.length&&arr[0].t<cutoff)arr.shift();
+ if(arr.length>300)arr.splice(0,arr.length-300);
+}
+function _scaleBounds(data,unit){
+ const values=(data||[]).map(item=>Number(item.v)).filter(value=>Number.isFinite(value));
+ if(!values.length)return null;
+ let minimum=Math.min(...values);
+ let maximum=Math.max(...values);
+ if(minimum===maximum){const padding=Math.max(1,Math.abs(minimum)*0.1);minimum-=padding;maximum+=padding;}
+ const padding=(maximum-minimum)*0.1;
+ if(unit==='%'){
+  minimum=Math.max(0,minimum-padding);
+  maximum=Math.min(100,maximum+padding);
+ }else{
+  minimum-=padding;
+  maximum+=padding;
+ }
+ if(maximum<=minimum)maximum=minimum+1;
+ const rough=(maximum-minimum)/2;
+ const power=Math.pow(10,Math.floor(Math.log10(rough||1)));
+ const fraction=rough/power;
+ const step=(fraction<=1?1:fraction<=2?2:fraction<=5?5:10)*power;
+ return {minimum:Math.floor(minimum/step)*step,maximum:Math.ceil(maximum/step)*step,step};
+}
+function _drawSparkline(canvasId,data,color,unit){
+ const canvas=document.getElementById(canvasId);
+ if(!canvas)return;
+ const displayWidth=Math.max(160,Math.round(canvas.clientWidth||canvas.width));
+ const displayHeight=Math.max(28,Math.round(canvas.clientHeight||canvas.height));
+ canvas.width=displayWidth;
+ canvas.height=displayHeight;
+ const ctx=canvas.getContext('2d');
+ const w=canvas.width,h=canvas.height;
+ ctx.clearRect(0,0,w,h);
+ const bounds=_scaleBounds(data,unit);
+ if(!bounds)return;
+ const minimum=bounds.minimum;
+ const maximum=bounds.maximum;
+ const step=bounds.step;
+ const axisWidth=44;
+ const right=4;
+ const top=3;
+ const bottom=3;
+ const chartWidth=w-axisWidth-right;
+ const chartHeight=h-top-bottom;
+ const y=value=>top+(maximum-value)/(maximum-minimum)*chartHeight;
+ ctx.font='9px monospace';
+ ctx.textAlign='left';
+ ctx.textBaseline='middle';
+ const tickCount=Math.round((maximum-minimum)/step);
+ for(let index=0;index<=tickCount;index++){
+  const tick=minimum+index*step;
+  const py=y(tick);
+  ctx.beginPath();
+  ctx.strokeStyle='#334155';
+  ctx.lineWidth=1;
+  ctx.moveTo(axisWidth,py);
+  ctx.lineTo(w-right,py);
+  ctx.stroke();
+  ctx.fillStyle='#94a3b8';
+  const digits=step<1?1:0;
+  ctx.fillText(`${tick.toFixed(digits)}${unit||''}`,2,py);
+ }
+ ctx.beginPath();
+ ctx.strokeStyle='#475569';
+ ctx.lineWidth=1;
+ ctx.moveTo(axisWidth,top);
+ ctx.lineTo(axisWidth,h-bottom);
+ ctx.stroke();
+ const now=Date.now();
+ const cutoff=now-5*60*1000;
+ ctx.beginPath();
+ ctx.strokeStyle=color;
+ ctx.lineWidth=2;
+ let started=false;
+ (data||[]).forEach(item=>{
+  if(item.t<cutoff)return;
+  const x=axisWidth+(item.t-cutoff)/(now-cutoff)*chartWidth;
+  const py=y(item.v);
+  if(!started){ctx.moveTo(x,py);started=true;}else ctx.lineTo(x,py);
+ });
+ ctx.stroke();
+}
+function _redrawSysSparklines(){
+ Object.keys(_sysHistory).forEach(key=>{
+  const unit=key==='cpu'?'%':'°C';
+  const color=key==='cpu'?'#fbbf24':'#38bdf8';
+  _drawSparkline(`spark_${key}`,_sysHistory[key],color,unit);
+ });
+}
+function metricRow(label,value,color,sparkId){
+ const style=color?' style="color:'+color+'"':'';
+ const spark=sparkId?`<canvas id="${sparkId}" class="sparkline" width="600" height="40"></canvas>`:'';
+ return `<tr><td class="metric-label">${esc(label)}</td><td class="metric-value"${style}>${esc(value)}</td><td class="metric-chart">${spark}</td></tr>`;
+}
+function resourceRow(id){return `<tr class="resource-row"><td colspan="3"><div id="${id}" class="resource-gauge"></div></td></tr>`;}
+function cpuColor(value){const number=Number(value);if(!Number.isFinite(number))return '';return number>=80?'#f87171':number>=50?'#fbbf24':'#4ade80';}
+async function majSysTemp(){
+ const table=document.getElementById('r2s_metrics');
+ if(!table)return;
+ try{
+  const r=await fetch('/api/sys',{cache:'no-store'});
+  if(!r.ok){table.innerHTML=`<tr><td colspan="3" class="note">HTTP ${r.status}</td></tr>`;return;}
+  const d=await r.json();
+  const rows=[];
+  const temps=Array.isArray(d.temps)?d.temps:[];
+  temps.forEach((z,i)=>{
+   const col=z.c>=75?'#f87171':z.c>=60?'#fbbf24':'#4ade80';
+   const lbl=i===0?'Temp SoC':z.name.replace(/-thermal$/i,'').toUpperCase();
+   const key=`temp_${i}`;
+   _pushSysHistory(key,z.c);
+   rows.push(metricRow(lbl,`${z.c.toFixed(1)} °C`,col,`spark_${key}`));
   });
-  const leds = [];
-  for (let i = 0; i < 24; i++) {
-    const a = (i * 15 - 90) * Math.PI / 180;
-    leds.push(el("circle", {cx:(cx + 32 * Math.cos(a)).toFixed(1), cy:(cy + 32 * Math.sin(a)).toFixed(1), r:2.2, fill:"#2b303a"}));
-  }
-  el("circle", {cx:82.5, cy:163.5, r:6.5, fill:"#252830", stroke:"#454b59"});
-  el("rect", {x:72, y:178, width:21, height:9, fill:"#343840"});
-  el("rect", {x:75, y:185, width:15, height:18, fill:"#22252a"});
-  _goe[id] = {leds, idx:0, amp:0, ph:3, kw:0};
+  const percent=d.cpu&&d.cpu.percent!==null&&d.cpu.percent!==undefined?Number(d.cpu.percent):null;
+  const valid=percent!==null&&Number.isFinite(percent);
+  if(valid)_pushSysHistory('cpu',percent);
+  rows.push(metricRow('%SoC',valid?formatPercent(percent):'mesure en cours...',valid?cpuColor(percent):'','spark_cpu'));
+  const ramPercent=d.ram&&d.ram.percent!==null&&d.ram.percent!==undefined?Number(d.ram.percent):null;
+  const ramValid=ramPercent!==null&&Number.isFinite(ramPercent);
+  rows.push(metricRow('%RAM utilisée',ramValid?formatPercent(ramPercent):'—',ramValid?'#38bdf8':'',null));
+  rows.push(resourceRow('r2s_ram'));
+  const emmcPercent=d.emmc&&d.emmc.percent!==null&&d.emmc.percent!==undefined?Number(d.emmc.percent):null;
+  const emmcValid=emmcPercent!==null&&Number.isFinite(emmcPercent);
+  rows.push(metricRow('%eMMC utilisé',emmcValid?formatPercent(emmcPercent):'—',emmcValid?'#fbbf24':'',null));
+  rows.push(resourceRow('r2s_emmc'));
+  table.innerHTML=rows.length?rows.join(''):'<tr><td colspan="3" class="note">Aucune sonde exposée</td></tr>';
+  setTimeout(_redrawSysSparklines,0);
+  renderResourceGauge('r2s_ram',d.ram,'RAM — occupée');
+  renderResourceGauge('r2s_emmc',d.emmc,'eMMC — utilisé');
+ }catch(e){table.innerHTML=`<tr><td colspan="3" class="note err">Erreur lecture : ${esc(e.message)}</td></tr>`;}
 }
-_initGoe("goe_a", "Borne A (1P->L2)");
-_initGoe("goe_b", "Borne B (1P->L3)");
-function _tickGoe() {
-  for (const [id, st] of Object.entries(_goe)) {
-    const n = st.leds.length;
-    for (let i = 0; i < n; i++) st.leds[i].setAttribute("fill", "#2b303a");
-    const txt = document.getElementById(id + "_txt");
-    if (st.amp <= 0.2) {
-      for (let i = 0; i < n; i += 4) st.leds[i].setAttribute("fill", "#5c6470");
-      if (txt) { txt.textContent = `0.00 kW | 0.0 A/ph | ${st.ph}P`; txt.style.color = "#94a3b8"; }
-    } else {
-      st.idx = (st.idx + 1) % n;
-      const heads = st.ph === 1 ? [st.idx] : [st.idx, (st.idx + 8) % n, (st.idx + 16) % n];
-      for (const t of heads) {
-        st.leds[(t - 2 + n) % n].setAttribute("fill", "#0a4a8f");
-        st.leds[(t - 1 + n) % n].setAttribute("fill", "#0077e6");
-        st.leds[t].setAttribute("fill", "#33b5ff");
-      }
-      if (txt) { txt.textContent = `${st.kw.toFixed(2)} kW | ${st.amp.toFixed(1)} A/ph | ${st.ph}P`; txt.style.color = "#38bdf8"; }
-    }
-  }
-}
-setInterval(_tickGoe, 180);
-const _origMaj = maj;
-maj = async function() {
-  await _origMaj();
-  const parse = (s) => (s || "").match(/([0-9.]+)A \(([0-9.]+) kW\)/);
-  const ma = parse(document.getElementById("ra")?.textContent);
-  const mb = parse(document.getElementById("rb")?.textContent);
-  const pa = (document.getElementById("ca")?.textContent || "").startsWith("1P") ? 1 : 3;
-  const pb = (document.getElementById("cb")?.textContent || "").startsWith("1P") ? 1 : 3;
-  if (_goe.goe_a && ma) { _goe.goe_a.amp = parseFloat(ma[1]); _goe.goe_a.kw = parseFloat(ma[2]); _goe.goe_a.ph = pa; }
-  if (_goe.goe_b && mb) { _goe.goe_b.amp = parseFloat(mb[1]); _goe.goe_b.kw = parseFloat(mb[2]); _goe.goe_b.ph = pb; }
+function renderNetworkDiagram(d){
+ const container=document.getElementById('network_diagram');
+ if(!container)return;
+ const walls=Array.isArray(d.wallboxes)?d.wallboxes:[];
+ const wallA=walls.find(w=>w.name==='A');
+ const wallB=walls.find(w=>w.name==='B');
+ const healthSE=d.health_se||'INDISPONIBLE';
+ const healthCtrl=d.health_ctrl||'INDISPONIBLE';
+ const healthA=wallA&&wallA.health?wallA.health.state:'INDISPONIBLE';
+ const healthB=wallB&&wallB.health?wallB.health.state:'INDISPONIBLE';
+ const healthNano=d.health_nano||'HEALTHY';
+ const healthTenda=d.health_tenda||'HEALTHY';
+ const healthDelta=d.health_delta||'HEALTHY';
+ const lineColor=state=>state==='HEALTHY'?'#4ade80':state==='DEGRADED'?'#fbbf24':'#f87171';
+ const linkColor=(...states)=>{
+  const worst=states.includes('OFFLINE')||states.includes('INDISPONIBLE')?'OFFLINE':states.includes('DEGRADED')?'DEGRADED':states.includes('NOT_VERIFIED')?'NOT_VERIFIED':'HEALTHY';
+  return lineColor(worst);
+ };
+ const connected=w=>w&&(w.car_present===true||(Number(w.car_state)>=2&&Number(w.car_state)<=4));
+ const charging=w=>{
+  if(!w||!connected(w))return false;
+  const off=w.setpoint&&(w.actual?Number(w.actual['337']||w.actual[337])===1:Boolean(w.setpoint.off));
+  if(off)return false;
+  const currents=Array.isArray(w.currents)?w.currents:[0,0,0];
+  return w.current_valid&&currents.some(value=>Number(value)>0.2);
+ };
+ const phases=w=>{
+  if(!w||!w.setpoint)return 0;
+  const actual=w.actual&&(w.actual['332']!==undefined?w.actual['332']:w.actual[332]);
+  return actual!==undefined?Number(actual):Number(w.setpoint.phases);
+ };
+ const carA=connected(wallA);
+ const carB=connected(wallB);
+ const compact=container.clientWidth<650;
+ const seNanoColor=linkColor(healthSE,healthNano);
+ const nanoColor=linkColor(healthNano,healthTenda);
+ const ctrlColor=linkColor(healthCtrl,healthTenda);
+ const tendaDeltaColor=linkColor(healthTenda,healthDelta);
+ const deltaAColor=linkColor(healthDelta,healthA);
+ const deltaBColor=linkColor(healthDelta,healthB);
+ const layout=compact?{
+  viewBox:'10 0 380 620',
+  images:[
+   {src:'/api/images/nanopi_r2s',x:70,y:30,w:110,h:75,label:'NanoPi',lx:125,ly:15,ports:[{label:'WAN',x:95,y:120},{label:'LAN',x:155,y:120}]},
+   {src:'/api/images/solaredge_se10k',x:239.13,y:30,w:26.74,h:75,label:'SolarEdge',lx:252.5,ly:15,crop:[171,27,159,446],sourceWidth:500,sourceHeight:500},
+   {src:'/api/images/goe_controller',x:318.13,y:35,w:43.81,h:45,label:'Go-E Controller',lx:340,ly:15,crop:[290,0,701,720],sourceWidth:1280,sourceHeight:720},
+   {src:'/api/images/switch_tenda',x:40,y:174.5,w:110,h:45.56,label:'Switch Tenda',lx:80,ly:250,labelBelow:true,crop:[0,0,990,410],sourceWidth:990,sourceHeight:414},
+   {src:'/api/images/switch_delta',x:200,y:173.19,w:110,h:53.62,label:'Switch Delta',lx:255,ly:160}
+  ],
+  links:[
+   {id:'seNano',points:[[239.13,67.5],[210,67.5],[210,128],[171.75,128],[171.75,101.5]],color:seNanoColor},
+   {id:'nanoTenda',points:[[144.25,101.5],[144.25,113],[111.5,113],[111.5,174.5]],color:nanoColor},
+   {points:[[340,80],[340,140],[120,140],[120,174.5]],color:ctrlColor},
+   {points:[[150,200],[200,200]],color:tendaDeltaColor},
+   {points:[[240,220.74],[240,300],[85,300],[85,350]],color:deltaAColor},
+   {points:[[280,226.66],[280,320],[315,320],[315,350]],color:deltaBColor}
+  ],
+  wallboxes:[
+   {name:'A',wall:wallA,x:40,y:350,w:90,h:130,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:20,carY:540,carW:160,carH:55},
+   {name:'B',wall:wallB,x:270,y:350,w:90,h:130,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:220,carY:540,carW:160,carH:55}
+  ]
+} : {
+  viewBox:'200 0 1150 280',
+  images:[
+   {src:'/api/images/nanopi_r2s',x:250,y:30,w:120,h:90,label:'NanoPi R2S',lx:310,ly:15,ports:[{label:'WAN',x:280,y:125},{label:'LAN',x:340,y:125}]},
+   {src:'/api/images/solaredge_se10k',x:422.17,y:40,w:35.65,h:100,label:'Onduleur SolarEdge',lx:440,ly:15,crop:[171,27,159,446],sourceWidth:500,sourceHeight:500},
+   {src:'/api/images/goe_controller',x:577.19,y:41.25,w:65.72,h:67.5,label:'Go-E Controller',lx:610,ly:15,crop:[290,0,701,720],sourceWidth:1280,sourceHeight:720},
+   {src:'/api/images/switch_tenda',x:500,y:179.91,w:120,h:49.7,label:'Switch Tenda',lx:560,ly:264,labelBelow:true,crop:[0,0,990,410],sourceWidth:990,sourceHeight:414},
+   {src:'/api/images/switch_delta',x:1050,y:45.72,w:120,h:58.55,label:'Switch Delta',lx:1110,ly:15}
+  ],
+  links:[
+   {id:'seNano',points:[[422.17,90],[380,90],[380,140],[361,140],[361,113.2]],color:seNanoColor},
+   {id:'nanoTenda',points:[[331,113.2],[331,155],[530,155],[530,179.91]],color:nanoColor},
+   {points:[[610,108.75],[610,150],[560,150],[560,179.91]],color:ctrlColor},
+   {points:[[620,204.76],[680,204.76],[680,75],[1050,75]],color:tendaDeltaColor},
+   {points:[[1120,101.82],[1120,112],[750,112],[750,130]],color:deltaAColor},
+   {points:[[1140,104.05],[1140,122],[1050,122],[1050,130]],color:deltaBColor}
+  ],
+  wallboxes:[
+   {name:'A',wall:wallA,x:700,y:130,w:100,h:120,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:820,carY:140,carW:160,carH:100,carLayout:'horizontal'},
+   {name:'B',wall:wallB,x:1000,y:130,w:100,h:120,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:1120,carY:140,carW:160,carH:100,carLayout:'horizontal'}
+  ]
 };
-
-function _syncGoe() {
-  const parse = (t) => (t || "").match(/([0-9.]+)A \(([0-9.]+) kW\)/);
-  const ma = parse(document.getElementById("ra")?.textContent);
-  const mb = parse(document.getElementById("rb")?.textContent);
-  const pa = (document.getElementById("ca")?.textContent || "").startsWith("1P") ? 1 : 3;
-  const pb = (document.getElementById("cb")?.textContent || "").startsWith("1P") ? 1 : 3;
-  if (_goe.goe_a && ma) { _goe.goe_a.amp = parseFloat(ma[1]); _goe.goe_a.kw = parseFloat(ma[2]); _goe.goe_a.ph = pa; }
-  if (_goe.goe_b && mb) { _goe.goe_b.amp = parseFloat(mb[1]); _goe.goe_b.kw = parseFloat(mb[2]); _goe.goe_b.ph = pb; }
+const nanoItem=layout.images.find(item=>item.src==='/api/images/nanopi_r2s');
+const portY=nanoItem.y+nanoItem.h*(compact?0.90:0.88);
+const nanoExitY=compact?nanoItem.y+nanoItem.h+8:nanoItem.y+nanoItem.h+35;
+const seExitY=compact?nanoExitY+15:nanoExitY-15;
+const portShift=nanoItem.w*0.05;
+const wanX=nanoItem.x+nanoItem.w*0.625+portShift;
+const lanX=nanoItem.x+nanoItem.w*0.875+portShift;
+nanoItem.ports=[{label:'WAN',x:wanX,y:portY},{label:'LAN',x:lanX,y:portY}];
+const tendaItem=layout.images.find(item=>item.src==='/api/images/switch_tenda');
+const solarItem=layout.images.find(item=>item.src==='/api/images/solaredge_se10k');
+const nanoLink=layout.links.find(link=>link.id==='nanoTenda');
+const nanoEntryX=tendaItem.x+tendaItem.w*(compact?0.65:0.25);
+nanoLink.points=[[wanX,portY+4],[wanX,nanoExitY],[nanoEntryX,nanoExitY],[nanoEntryX,tendaItem.y]];
+const seLink=layout.links.find(link=>link.id==='seNano');
+const seChannelX=compact?210:380;
+const seStartY=solarItem.y+solarItem.h/2;
+seLink.points=[[solarItem.x,seStartY],[seChannelX,seStartY],[seChannelX,seExitY],[lanX,seExitY],[lanX,portY+4]];
+function roundedPath(points,radius){
+ const clean=points.filter((point,index)=>index===0||point[0]!==points[index-1][0]||point[1]!==points[index-1][1]);
+ if(clean.length<2)return '';
+ let path=`M${clean[0][0]} ${clean[0][1]}`;
+ for(let index=1;index<clean.length-1;index++){
+  const previous=clean[index-1];
+  const current=clean[index];
+  const next=clean[index+1];
+  const incoming=Math.hypot(current[0]-previous[0],current[1]-previous[1]);
+  const outgoing=Math.hypot(next[0]-current[0],next[1]-current[1]);
+  const r=Math.min(radius,incoming/2,outgoing/2);
+  const beforeX=current[0]+(previous[0]-current[0])/incoming*r;
+  const beforeY=current[1]+(previous[1]-current[1])/incoming*r;
+  const afterX=current[0]+(next[0]-current[0])/outgoing*r;
+  const afterY=current[1]+(next[1]-current[1])/outgoing*r;
+  path+=` L${beforeX.toFixed(2)} ${beforeY.toFixed(2)} Q${current[0]} ${current[1]} ${afterX.toFixed(2)} ${afterY.toFixed(2)}`;
+ }
+ const last=clean[clean.length-1];
+ return path+` L${last[0]} ${last[1]}`;
 }
-setInterval(_syncGoe, 250);
-
-async function _majSysTemp() {
-  const box = document.getElementById('r2s_temps');
-  if (!box) return;
-  try {
-    const r = await fetch('/api/sys', {cache: 'no-store'});
-    if (!r.ok) { box.textContent = 'HTTP ' + r.status; return; }
-    const d = await r.json();
-    if (!d.temps || !d.temps.length) { box.textContent = 'Aucune sonde exposée'; return; }
-    box.innerHTML = d.temps.map(z => {
-      const col = z.c >= 75 ? '#f87171' : (z.c >= 60 ? '#fbbf24' : '#4ade80');
-      const lbl = z.name.replace(/-thermal$/i, '').toUpperCase();
-      return `<div style="display:flex;justify-content:space-between"><span>${lbl}</span><span style="color:${col}">${z.c.toFixed(1)} &deg;C</span></div>`;
-    }).join('');
-  } catch (e) {
-    box.textContent = 'Erreur lecture : ' + e.message;
+const imageSvg=item=>{
+ const ports=(item.ports||[]).map(port=>`<text x="${port.x}" y="${port.y}" text-anchor="middle" fill="#94a3b8" font-size="${compact?8:9}" font-family="monospace">${port.label}</text>`).join('');
+ const labelY=item.labelBelow?item.y+item.h+14:item.y-6;
+ const image=item.crop
+  ? `<svg x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" viewBox="${item.crop.join(' ')}" preserveAspectRatio="xMidYMid meet"><image href="${item.src}" x="0" y="0" width="${item.sourceWidth}" height="${item.sourceHeight}"/></svg>`
+  : `<image href="${item.src}" x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" preserveAspectRatio="xMidYMid meet"/>`;
+ return `${image}<text x="${item.lx}" y="${labelY}" text-anchor="middle" fill="#94a3b8" font-size="${compact?9:10}" font-family="system-ui,sans-serif">${esc(item.label)}</text>${ports}`;
+};
+const wallboxSvg=item=>{
+  const cx=item.x+item.w/2;
+  const cy=item.y+item.h*0.68;
+  const radius=Math.min(item.w,item.h)*0.22;
+  const colors=goeLedColors(item.wall||{name:item.name},Date.now());
+  let leds='';
+  for(let index=0;index<GOE_LED_COUNT;index++){
+   const angle=(index*(360/GOE_LED_COUNT)-90)*Math.PI/180;
+   const x=cx+radius*Math.cos(angle);
+   const y=cy+radius*Math.sin(angle);
+   leds+=`<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${compact?2:2.5}" fill="${colors[index]}"/>`;
   }
+  return `<g><rect x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" rx="${item.w/2}" fill="#1a1a2e" stroke="#475569" stroke-width="2"/><text x="${cx}" y="${item.y+(compact?32:38)}" text-anchor="middle" fill="#e2e8f0" font-size="${compact?24:28}" font-weight="700" font-family="system-ui,sans-serif">${item.name}</text>${leds}</g>`;
+ };
+ const carSvg=item=>`<image href="/api/images/tesla_model3" x="${item.carX}" y="${item.carY}" width="${item.carW}" height="${item.carH}" preserveAspectRatio="xMidYMid meet"/>`;
+ const carLines=item=>{
+  const count=item.charge?item.phaseCount:0;
+  let result='';
+  if(item.carLayout==='horizontal'){
+   const startX=item.x+item.w;
+   const endX=item.carX;
+   const startY=item.y+item.h/2;
+   const endY=item.carY+item.carH/2;
+   for(let index=0;index<count;index++){
+    const offset=(index-(count-1)/2)*6;
+    const points=[[startX,startY+offset],[endX-8,startY+offset],[endX-8,endY+offset],[endX,endY+offset]];
+    result+=`<path d="${roundedPath(points,6)}" fill="none" stroke="#fbbf24" stroke-width="3" stroke-linecap="round"/>`;
+   }
+   return result;
+  }
+  const center=item.x+item.w/2;
+  const spacing=compact?8:12;
+  for(let index=0;index<count;index++){
+   const x=center+(index-(count-1)/2)*spacing;
+   result+=`<path d="M${x} ${item.y+item.h} V${item.carY}" fill="none" stroke="#fbbf24" stroke-width="3" stroke-linecap="round"/>`;
+  }
+  return result;
+ };
+ let content='';
+ layout.links.forEach(link=>{content+=`<path d="${roundedPath(link.points,compact?8:12)}" fill="none" stroke="${link.color}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;});
+ layout.wallboxes.forEach(item=>{content+=carLines(item);});
+ layout.images.forEach(item=>{content+=imageSvg(item);});
+ layout.wallboxes.forEach(item=>{
+  content+=wallboxSvg(item);
+  if(item.car)content+=carSvg(item);
+ });
+ container.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${layout.viewBox}" preserveAspectRatio="${compact?'xMidYMid meet':'xMinYMid meet'}" style="display:block;width:100%;height:auto;max-width:100%;" role="img" aria-label="Schéma du réseau">${content}</svg>`;
 }
-setInterval(_majSysTemp, 5000);
-_majSysTemp();
+window.addEventListener('resize',()=>{if(latestData)renderNetworkDiagram(latestData);_redrawSysSparklines();});
+document.getElementById('logs_output').addEventListener('scroll',function(){logsFollow=this.scrollHeight-this.scrollTop-this.clientHeight<24;});
+renderGauges({});renderWallboxPhotos({});renderHealth({});renderTagsManage();renderTagsHistory();updateTagSaveState();setInterval(maj,1000);setInterval(()=>{if(latestData){renderWallboxPhotos(latestData);renderNetworkDiagram(latestData);}},100);setInterval(majSysTemp,5000);setInterval(()=>{if(simulationToken&&document.getElementById('simulation').classList.contains('active'))refreshSimulationStatus();},5000);maj();majSysTemp();chargerTags();
 </script></body></html>"""
 
-class H(BaseHTTPRequestHandler):
-    def log_message(self,*a):pass
-    def _streamer_csv(self):
-        self.send_response(200)
-        self.send_header("Content-Type","text/csv; charset=utf-8")
-        self.send_header("Content-Disposition",'attachment; filename="trace_bonvillars.csv"')
-        self.send_header("Cache-Control","no-store")
-        self.end_headers()
-        entete_envoye = False
-        archives = sorted(glob.glob(os.path.join(TRACE_DIR, "trace_*.csv.gz")))
-        for path in archives:
-            try:
-                with gzip.open(path, "rb") as gz:
-                    premiere = True
-                    for ligne in gz:
-                        if premiere:
-                            premiere = False
-                            if entete_envoye:
-                                continue
-                            entete_envoye = True
-                        self.wfile.write(ligne)
-            except Exception:
-                continue
-        if os.path.exists(TRACE_COURANTE):
-            try:
-                with open(TRACE_COURANTE, "rb") as f:
-                    premiere = True
-                    for ligne in f:
-                        if premiere:
-                            premiere = False
-                            if entete_envoye:
-                                continue
-                            entete_envoye = True
-                        self.wfile.write(ligne)
-            except Exception:
-                pass
+HISTORY_TAB = "<button class=\"tab\" onclick=\"showTab('history',this)\">Courbes</button>"
+HISTORY_PANEL = r'''<section id="history" class="panel"><div class="card"><h3>Courbes des courants</h3><p class="note">Chargement à la demande, limité à sept jours. Cette fonction ne modifie pas le contrôle temps réel.</p><label for="history_source">Source</label><select id="history_source"><option value="intro">Introduction générale</option><option value="appt_a">Appartement A</option><option value="appt_b">Appartement B</option></select><label for="history_range">Période</label><select id="history_range"><option value="1">24 heures</option><option value="7" selected>7 jours</option></select><div class="actions"><button onclick="chargerHistory()">Actualiser le graphique</button></div><p id="history_status" class="note">Aucune donnée chargée.</p><canvas id="history_chart" width="1000" height="360" style="width:100%;max-width:1000px;height:auto;background:#0f172a"></canvas><script>
+function drawHistory(d){
+ const canvas=document.getElementById('history_chart');if(!canvas)return;
+ const ctx=canvas.getContext('2d');const width=canvas.width;const height=canvas.height;
+ ctx.fillStyle='#0f172a';ctx.fillRect(0,0,width,height);
+ const points=Array.isArray(d.series)?d.series:[];const colors=['#38bdf8','#fbbf24','#f87171'];
+ let minimum=Infinity;let maximum=-Infinity;
+ points.forEach(point=>(point.values||[]).forEach(value=>{if(typeof value==='number'&&Number.isFinite(value)){minimum=Math.min(minimum,value);maximum=Math.max(maximum,value);}}));
+ if(!points.length||!Number.isFinite(minimum)||!Number.isFinite(maximum)){ctx.fillStyle='#94a3b8';ctx.font='14px monospace';ctx.fillText('Aucune donnée disponible',20,30);return;}
+ if(minimum===maximum){minimum-=1;maximum+=1;}
+ const pad=42;const x=index=>pad+index*(width-2*pad)/Math.max(1,points.length-1);const y=value=>height-pad-(value-minimum)*(height-2*pad)/(maximum-minimum);
+ colors.forEach((color,phase)=>{ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=2;let started=false;points.forEach((point,index)=>{const value=(point.values||[])[phase];if(typeof value!=='number'||!Number.isFinite(value)){started=false;return;}const px=x(index);const py=y(value);if(!started){ctx.moveTo(px,py);started=true;}else{ctx.lineTo(px,py);}});ctx.stroke();});
+ ctx.fillStyle='#e2e8f0';ctx.font='12px monospace';ctx.fillText(maximum.toFixed(1)+' A',4,16);ctx.fillText(minimum.toFixed(1)+' A',4,height-8);
+}
+async function chargerHistory(){
+ const source=document.getElementById('history_source').value;const days=document.getElementById('history_range').value;const status=document.getElementById('history_status');status.textContent='Chargement...';
+ try{const response=await fetch('/api/history?source='+encodeURIComponent(source)+'&days='+encodeURIComponent(days),{cache:'no-store'});const data=await response.json();if(!response.ok)throw new Error(data.error||'Erreur HTTP');drawHistory(data);status.textContent=(data.series||[]).length+' points affichés · résolution '+data.bucket_seconds+' s';}catch(error){status.textContent='Graphique indisponible : '+error.message;}
+}
+</script></div></section>'''
 
-    def _envoyer_tail_csv(self):
-        self.send_response(200)
-        self.send_header("Content-Type","text/plain; charset=utf-8")
-        self.send_header("Cache-Control","no-store")
+
+def render_html():
+    tab = HISTORY_TAB if HISTORY_ENABLED else ""
+    panel = HISTORY_PANEL if HISTORY_ENABLED else ""
+    return HTML.replace("<!-- HISTORY_TAB -->", tab).replace("<!-- HISTORY_PANEL -->", panel)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _response(self, status, body, content_type="application/json; charset=utf-8", headers=None):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        headers = dict(headers or {})
+        cache_control = headers.pop("Cache-Control", "no-store")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache_control)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in headers.items():
+            self.send_header(name, value)
         self.end_headers()
-        if not os.path.exists(TRACE_COURANTE):
-            self.wfile.write(b"Aucune trace CSV disponible pour l'heure en cours.")
-            return
-        try:
-            with open(TRACE_COURANTE, "rb") as f:
-                lignes = f.readlines()
-            if not lignes:
-                return
-            sortie = lignes[:1] + lignes[-60:] if len(lignes) > 61 else lignes
-            self.wfile.writelines(sortie)
-        except Exception:
-            pass
+        self.wfile.write(body)
+
+    def _json(self, value, status=200):
+        self._response(status, json.dumps(value, ensure_ascii=False))
+
+    def _read_json(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > 32768:
+            raise ValueError("Requête JSON invalide")
+        return json.loads(self.rfile.read(length).decode("utf-8"))
+
+    def _simulation_token(self):
+        authorization = self.headers.get("Authorization", "")
+        token = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
+        if not SIMULATION_MANAGER.authorize(token):
+            self._json({"error": "Authentification dashboard requise"}, 401)
+            return None
+        return token
 
     def do_GET(self):
-        if self.path.startswith("/api/sys"):
-            zones = []
+        path = self.path.split("?", 1)[0]
+        if path == "/api/history":
+            if not HISTORY_ENABLED:
+                self._json({"error": "Route inconnue"}, 404)
+                return
             try:
-                for zp in sorted(glob.glob("/sys/class/thermal/thermal_zone*")):
-                    tp = os.path.join(zp, "temp")
-                    if not os.path.isfile(tp):
-                        continue
-                    raw = open(tp, "r", encoding="utf-8").read().strip()
-                    val = float(raw)
-                    t_c = round(val / (1000.0 if abs(val) > 200 else 1.0), 1)
-                    ty = os.path.join(zp, "type")
-                    ztype = open(ty, "r", encoding="utf-8").read().strip() if os.path.isfile(ty) else os.path.basename(zp)
-                    zones.append({"name": ztype, "c": t_c})
-                body = json.dumps({"temps": zones}).encode("utf-8")
-            except Exception as exc:
-                body = json.dumps({"temps": [], "err": str(exc)}).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+                query = parse_qs(urlparse(self.path).query)
+                days = float(query.get("days", ["7"])[0])
+                if not 0 < days <= 7:
+                    raise ValueError("la période doit être comprise entre 0 et 7 jours")
+                max_points = int(query.get("max_points", [str(HISTORY_MAX_POINTS)])[0])
+                import history_archive
+                end = time.time()
+                self._json(history_archive.query_history(
+                    HISTORY_DIR,
+                    source=query.get("source", ["intro"])[0],
+                    start=end - days * 86400,
+                    end=end,
+                    max_points=max_points,
+                ))
+            except ImportError:
+                self._json({"error": "Module d’historique indisponible"}, 503)
+            except (ValueError, TypeError) as exc:
+                self._json({"error": str(exc)}, 400)
+            except Exception:
+                self._json({"error": "Historique indisponible"}, 503)
             return
-        if self.path.startswith("/api/data"):
-            self.send_response(200)
-            self.send_header("Content-Type","application/json; charset=utf-8")
-            self.send_header("Cache-Control","no-store")
-            self.end_headers()
-            self.wfile.write(open("/dev/shm/etat_temps_reel.json","rb").read() if os.path.exists("/dev/shm/etat_temps_reel.json") else b"{}")
-        elif self.path.startswith("/api/trace.csv"):
-            self._streamer_csv()
-        elif self.path.startswith("/api/trace_tail"):
-            self._envoyer_tail_csv()
-        else:
-            self.send_response(200)
-            self.send_header("Content-Type","text/html; charset=utf-8")
-            self.send_header("Cache-Control","no-store")
-            self.end_headers()
-            self.wfile.write(HTML.encode("utf-8"))
+        if path == "/api/data":
+            try:
+                with open(STATE_FILE, "rb") as handle:
+                    self._response(200, handle.read())
+            except OSError:
+                self._json({})
+            return
+        if path == "/api/goe-core.png":
+            try:
+                with open(GOE_IMAGE_FILE, "rb") as handle:
+                    self._response(
+                        200,
+                        handle.read(),
+                        "image/png",
+                        {"Cache-Control": "public, max-age=86400"},
+                    )
+            except OSError:
+                self._json({"error": "Image Go-e Core indisponible"}, 404)
+            return
+        if path.startswith("/api/images/"):
+            name = path[len("/api/images/"):]
+            if name in IMAGE_FILES:
+                filename, content_type = IMAGE_FILES[name]
+                filepath = os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
+                try:
+                    with open(filepath, "rb") as handle:
+                        self._response(
+                            200,
+                            handle.read(),
+                            content_type,
+                            {"Cache-Control": "public, max-age=86400"},
+                        )
+                except OSError:
+                    self._json({"error": "Image indisponible"}, 404)
+                return
+            self._json({"error": "Image inconnue"}, 404)
+            return
+        if path == "/api/tags":
+            try:
+                self._json({"tags": TAG_STORE.all()})
+            except Exception:
+                self._json({"error": "Lecture des tags impossible"}, 500)
+            return
+        if path == "/api/simulation/status":
+            token = self._simulation_token()
+            if token is None:
+                return
+            try:
+                self._json(SIMULATION_MANAGER.status(token))
+            except PermissionError:
+                self._json({"error": "Session dashboard expirée"}, 401)
+            except Exception:
+                self._json({"error": "Lecture de session impossible"}, 500)
+            return
+        if path == "/api/simulation/pack":
+            token = self._simulation_token()
+            if token is None:
+                return
+            try:
+                pack = SIMULATION_MANAGER.create_windows_pack(token)
+                self._response(
+                    200,
+                    pack,
+                    "application/octet-stream",
+                    {"Content-Disposition": f'attachment; filename="{WINDOWS_PACK_FILENAME}"'},
+                )
+            except PermissionError:
+                self._json({"error": "Session dashboard expirée"}, 401)
+            except Exception:
+                self._json({"error": "Génération du pack impossible"}, 500)
+            return
+        if path == "/api/trace_tail":
+            try:
+                with open(TRACE_COURANTE, "r", encoding="utf-8", errors="replace") as handle:
+                    lines = handle.readlines()
+                self._response(200, "".join(lines[:1] + lines[-60:]), "text/plain; charset=utf-8")
+            except OSError:
+                self._response(200, "Aucune trace CSV disponible.", "text/plain; charset=utf-8")
+            return
+        if path == "/api/trace.csv":
+            self._stream_trace()
+            return
+        if path == "/api/sys":
+            zones = []
+            for zone in sorted(glob.glob("/sys/class/thermal/thermal_zone*")):
+                try:
+                    with open(os.path.join(zone, "temp"), "r", encoding="utf-8") as handle:
+                        value = float(handle.read().strip())
+                    with open(os.path.join(zone, "type"), "r", encoding="utf-8") as handle:
+                        name = handle.read().strip()
+                    zones.append({"name": name, "c": round(value / (1000.0 if abs(value) > 200 else 1.0), 1)})
+                except (OSError, ValueError):
+                    continue
+            self._json({
+                "temps": zones,
+                "cpu": {"percent": cpu_percent()},
+                "ram": memory_resource(),
+                "emmc": storage_resource(),
+            })
+            return
+        if path.startswith("/api/"):
+            self._json({"error": "Route inconnue"}, 404)
+            return
+        self._response(200, render_html(), "text/html; charset=utf-8")
 
-ThreadingHTTPServer(("192.168.50.1",80),H).serve_forever()
+    def _stream_trace(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/csv; charset=utf-8")
+        self.send_header("Content-Disposition", 'attachment; filename="trace_bonvillars.csv"')
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        header_sent = False
+        paths = sorted(glob.glob(os.path.join(TRACE_DIR, "trace_*.csv.gz")) + glob.glob(os.path.join(TRACE_DIR, "trace_legacy_*.csv")))
+        if os.path.exists(TRACE_COURANTE):
+            paths.append(TRACE_COURANTE)
+        for path in paths:
+            try:
+                opener = gzip.open if path.endswith(".gz") else open
+                with opener(path, "rb") as handle:
+                    for index, line in enumerate(handle):
+                        if index == 0 and header_sent:
+                            continue
+                        header_sent = True
+                        self.wfile.write(line)
+            except OSError:
+                continue
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
+        try:
+            data = self._read_json()
+        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        try:
+            if path == "/api/simulation/unlock":
+                token = SIMULATION_MANAGER.unlock(data.get("password", ""))
+                if token is None:
+                    self._json({"error": "Mot de passe du compte delestage invalide"}, 403)
+                    return
+                self._json({"token": token, "expires_in": int(SIMULATION_MANAGER.access_seconds)})
+                return
+            if path == "/api/simulation/agent":
+                result = SIMULATION_MANAGER.agent(
+                    data.get("action", ""),
+                    data.get("token", ""),
+                    self.client_address[0],
+                    data.get("payload"),
+                )
+                self._json(result)
+                return
+            if path == "/api/tags":
+                action = data.get("action")
+                serial = str(data.get("serial", "")).lower()
+                password = data.get("password", "")
+                if not pam_auth.authenticate(password):
+                    self._json({"error": "Mot de passe du compte delestage invalide"}, 403)
+                    return
+                try:
+                    if action == "add":
+                        item = TAG_STORE.add(serial, str(data.get("label", "")))
+                        self._json({"ok": True, "tag": item})
+                        return
+                    if action == "delete":
+                        if not TAG_STORE.delete(serial):
+                            self._json({"error": "Tag introuvable"}, 404)
+                            return
+                        self._json({"ok": True})
+                        return
+                except OSError as exc:
+                    self._json({"error": "Stockage des tags indisponible : %s" % (exc.strerror or type(exc).__name__)}, 500)
+                    return
+                self._json({"error": "Action inconnue"}, 400)
+                return
+            self._json({"error": "Route inconnue"}, 404)
+        except SessionBusy as exc:
+            self._json({"error": str(exc)}, 409)
+        except PermissionError as exc:
+            self._json({"error": str(exc)}, 403)
+        except (ValueError, TypeError) as exc:
+            self._json({"error": str(exc)}, 400)
+        except Exception:
+            self._json({"error": "Authentification ou action impossible"}, 500)
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
