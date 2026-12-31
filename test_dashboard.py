@@ -374,6 +374,22 @@ class DashboardTests(unittest.TestCase):
                 return ast.literal_eval(node.value)
         raise AssertionError("Jeton introuvable")
 
+    def test_health_ui_includes_live_graph_and_network_details(self):
+        status, _, body = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        text = body.decode("utf-8")
+        for fragment in (
+            "function _sparkValueText",
+            "showTimeAxis:key==='cpu'",
+            "ctx.arc(latest.x,latest.py,2.4",
+            "network-legend",
+            "/api/goe-core.png",
+            "cpuColor(ramPercent)",
+            "cpuColor(emmcPercent)",
+            "viewBox:'10 0 380 600'",
+        ):
+            self.assertIn(fragment, text)
+
 
 if __name__ == "__main__":
     unittest.main()
