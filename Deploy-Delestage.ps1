@@ -20,7 +20,13 @@ $files = @(
     "pam_auth.py",
     "simulation_pack.py",
     "simulation_client.py",
-    "goe_core.png"
+    "goe_core.png",
+    "goe_controller.webp",
+    "nanopi_r2s.jpg",
+    "solaredge_se10k.webp",
+    "switch_delta.png",
+    "switch_tenda.png",
+    "tesla_model3.png"
 )
 
 function Invoke-Checked {
