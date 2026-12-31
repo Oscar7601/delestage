@@ -143,7 +143,7 @@ HTML = r"""<!DOCTYPE html>
 <title>Délestage Bonvillars</title>
 <style>
 body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}h1{font-size:20px}.mode-badge{font-size:20px;line-height:1.2;padding:2px 10px;vertical-align:middle}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tabs{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}.tab,button,.btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 11px;cursor:pointer;text-decoration:none}.tab.active{border-color:#38bdf8;color:#38bdf8}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start}.card{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:13px}.card h2,.card h3{font-size:14px;color:#94a3b8;margin:0 0 9px}.badge{display:inline-block;border:1px solid #475569;border-radius:12px;padding:3px 8px;font-size:12px}.ok{color:#4ade80;border-color:#166534}.warn{color:#fbbf24;border-color:#92400e}.err{color:#f87171;border-color:#991b1b}.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font:12px monospace;line-height:1.2;height:14.4em;min-height:14.4em;overflow-y:auto;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px;border-bottom:1px solid #334155;vertical-align:top}input,select{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:5px;padding:7px;margin:3px 0;max-width:100%}label{display:block;font-size:12px;color:#94a3b8;margin-top:7px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.note{font-size:12px;color:#94a3b8;line-height:1.5}#ramp{white-space:pre-line}pre{white-space:pre-wrap}.danger{color:#f87171}details{margin-top:6px}summary{cursor:pointer;color:#94a3b8}.goe-photo-card{text-align:left;display:flex;gap:12px;align-items:flex-start;min-height:430px}.goe-info{flex:1 1 auto;min-width:0}.goe-photo{position:relative;flex:0 0 clamp(170px,16vw,240px);width:100%;max-width:240px;aspect-ratio:800/1280;margin:0 0 0 auto}.goe-photo img{display:block;width:100%;height:100%}.goe-led{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);background:#2b303a;box-shadow:0 0 3px #0008}.goe-power{position:absolute;right:26%;top:67.8537%;transform:translateY(-50%);color:#fff;font-family:monospace;font-size:clamp(12px,1.2vw,20px);font-weight:700;pointer-events:none;text-align:right;white-space:nowrap;text-shadow:0 1px 2px #000}.photo-details{text-align:left;font-size:13px;line-height:1.55;color:#e2e8f0;margin:0}.wallbox-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:6px 0;font:11px monospace}.wallbox-table td{padding:3px 4px;text-align:center;border-bottom:1px solid #334155}.wallbox-table td:first-child{width:38%;text-align:left}.wallbox-table .wallbox-table-empty{background:transparent;border:0}.wallbox-table .wallbox-table-heading{color:#94a3b8;font-weight:700}.photo-details span[data-photo-status]{font-size:12px;font-weight:700}.photo-legend{font-size:11px;margin-top:8px}.gauge-card{min-width:0;padding:10px}.gauge-legend{margin-bottom:8px}.gauges{display:grid;gap:4px;width:100%}.gauge-row{display:flex;gap:6px;align-items:flex-start;width:100%}.gauge-label{flex:0 0 30px;font-size:12px;color:#94a3b8;padding-top:3px}.gauge-main{flex:1 1 auto;min-width:0}.gauge-track{position:relative;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px}.gauge-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#38bdf8;border-radius:3px 0 0 3px;transition:width .25s}.gauge-fill.warn{background:#fbbf24}.gauge-fill.err{background:#f87171}.gauge-target,.gauge-limit{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fbbf24}.gauge-limit{background:#f87171}.gauge-ticks{position:relative;height:12px;margin-top:1px;font-size:9px;color:#94a3b8}.gauge-tick{position:absolute;transform:translateX(-50%);white-space:nowrap}.gauge-tick:first-child{transform:none}.gauge-tick:last-child{transform:translateX(-100%)}.gauge-value{flex:0 0 64px;text-align:left;font:12px monospace;color:#e2e8f0;white-space:nowrap;padding-top:2px}.logs-card{margin-top:12px}.overview-grid{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}.overview-grid .gauge-card{display:flex;flex-direction:column}.overview-grid .gauge-card .intro-note,.overview-grid .gauge-card .phase-note{margin-top:auto;padding-top:8px}.secondary-grid{grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:stretch;margin-top:16px}.wallbox-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}.secondary-grid .logs-card{margin-top:0;min-height:430px;display:flex;flex-direction:column;align-self:stretch;overflow:auto}.secondary-grid .logs-card .actions{margin-bottom:8px}.secondary-grid .logs-card .logs{flex:1 1 auto;height:14.4em;min-height:14.4em;resize:vertical;overflow-y:auto;overflow-x:hidden}.tags-grid{grid-template-columns:minmax(280px,1fr) minmax(0,2fr);align-items:start}.tags-grid .card{min-width:0}.tags-grid table{table-layout:fixed}.tags-grid td{overflow-wrap:anywhere}.tag-delete{display:inline;margin-left:5px;padding:2px 5px;font-size:11px}button:disabled{cursor:not-allowed;opacity:.45;background:#0f172a;color:#64748b}.history-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}.history-controls label{margin-top:0}@media(max-width:1200px){.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.secondary-grid{grid-template-columns:1fr}.secondary-grid .logs-card{min-height:300px}.goe-photo-card{min-height:360px}}@media(max-width:800px){.overview-grid,.wallbox-pair,.tags-grid{grid-template-columns:1fr}.goe-photo-card{min-height:0;flex-wrap:wrap}.goe-photo{flex-basis:170px;margin:0 auto}.tags-grid{grid-template-columns:1fr}}
-.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:12px}.resource-title{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#cbd5e1;margin-bottom:5px}.resource-bar{display:flex;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:6px;font-size:11px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}.metric-table{width:100%;border-collapse:collapse;table-layout:fixed}.metric-table td{padding:5px 8px;border-bottom:1px solid #334155;vertical-align:middle}.metric-table .metric-label{width:22%;color:#94a3b8}.metric-table .metric-value{width:18%;text-align:left;white-space:nowrap;font-weight:600}.metric-table .metric-chart{width:60%;padding-left:12px}.sparkline{display:block;width:100%;height:24px;min-width:0}@media(max-width:600px){.metric-table .metric-label{width:28%}.metric-table .metric-value{width:22%}.metric-table .metric-chart{width:50%}}.cooldown-gauge{height:8px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden;margin:5px 0 8px}.cooldown-fill{height:100%;width:0;background:#fbbf24;transition:width .25s}
+.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:12px}.resource-title{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#cbd5e1;margin-bottom:5px}.resource-bar{display:flex;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:6px;font-size:11px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}.metric-table{width:100%;border-collapse:collapse;table-layout:fixed}.metric-table td{padding:5px 8px;border-bottom:1px solid #334155;vertical-align:middle}.metric-table .metric-label{width:22%;color:#94a3b8}.metric-table .metric-value{width:18%;text-align:left;white-space:nowrap;font-weight:600}.metric-table .metric-chart{width:60%;padding-left:12px}.sparkline{display:block;width:100%;height:48px;min-width:0}@media(max-width:600px){.metric-table .metric-label{width:28%}.metric-table .metric-value{width:22%}.metric-table .metric-chart{width:50%}}.cooldown-gauge{height:8px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden;margin:5px 0 8px}.cooldown-fill{height:100%;width:0;background:#fbbf24;transition:width .25s}
 </style></head><body>
 <div class="top"><h1>⚡ Délestage dynamique — Bonvillars <span id="mode" class="badge mode-badge err">INDISPONIBLE</span></h1></div>
 <div class="tabs">
@@ -345,7 +345,7 @@ function renderGauges(d){
  document.getElementById('appt_a_gauges').innerHTML=apptA.map((value,index)=>gaugeRow(`appt_a_l${index+1}`,`L${index+1}`,value,35,25,32,5)).join('');
  document.getElementById('appt_b_gauges').innerHTML=apptB.map((value,index)=>gaugeRow(`appt_b_l${index+1}`,`L${index+1}`,value,35,25,32,5)).join('');
 }
-function showTab(id,button){document.querySelectorAll('.panel').forEach(e=>e.classList.remove('active'));document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));document.getElementById(id).classList.add('active');if(button)button.classList.add('active');if(id==='health'&&latestData)renderNetworkDiagram(latestData);if(id==='tags')chargerTags();if(id==='simulation'&&simulationToken)refreshSimulationStatus();}
+function showTab(id,button){document.querySelectorAll('.panel').forEach(e=>e.classList.remove('active'));document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));document.getElementById(id).classList.add('active');if(button)button.classList.add('active');if(id==='health'){if(latestData)renderNetworkDiagram(latestData);_redrawSysSparklines();}if(id==='tags')chargerTags();if(id==='simulation'&&simulationToken)refreshSimulationStatus();}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function healthLabel(state){const labels={HEALTHY:'SAIN',DEGRADED:'DÉGRADÉ',OFFLINE:'HORS LIGNE',NOT_VERIFIED:'NON VÉRIFIÉ — SIMULATION'};return labels[state]||state||'INDISPONIBLE';}
 function badge(text,state){let cls=state==='HEALTHY'||state===true?'ok':state==='DEGRADED'||state==='NOT_VERIFIED'?'warn':'err';return `<span class="badge ${cls}">${esc(text)}</span>`;}
@@ -397,34 +397,96 @@ function _pushSysHistory(key,value){
  while(arr.length&&arr[0].t<cutoff)arr.shift();
  if(arr.length>300)arr.splice(0,arr.length-300);
 }
-function _drawSparkline(canvasId,data,color){
+function _scaleBounds(data,unit){
+ const values=(data||[]).map(item=>Number(item.v)).filter(value=>Number.isFinite(value));
+ if(!values.length)return null;
+ let minimum=Math.min(...values);
+ let maximum=Math.max(...values);
+ if(minimum===maximum){const padding=Math.max(1,Math.abs(minimum)*0.1);minimum-=padding;maximum+=padding;}
+ const padding=(maximum-minimum)*0.1;
+ if(unit==='%'){
+  minimum=Math.max(0,minimum-padding);
+  maximum=Math.min(100,maximum+padding);
+ }else{
+  minimum-=padding;
+  maximum+=padding;
+ }
+ if(maximum<=minimum)maximum=minimum+1;
+ const rough=(maximum-minimum)/3;
+ const power=Math.pow(10,Math.floor(Math.log10(rough||1)));
+ const fraction=rough/power;
+ const step=(fraction<=1?1:fraction<=2?2:fraction<=5?5:10)*power;
+ return {minimum:Math.floor(minimum/step)*step,maximum:Math.ceil(maximum/step)*step,step};
+}
+function _drawSparkline(canvasId,data,color,unit){
  const canvas=document.getElementById(canvasId);
  if(!canvas)return;
+ const displayWidth=Math.max(160,Math.round(canvas.clientWidth||canvas.width));
+ const displayHeight=Math.max(40,Math.round(canvas.clientHeight||canvas.height));
+ canvas.width=displayWidth;
+ canvas.height=displayHeight;
  const ctx=canvas.getContext('2d');
  const w=canvas.width,h=canvas.height;
  ctx.clearRect(0,0,w,h);
- if(!data||data.length<2)return;
- const values=data.map(d=>d.v);
- const min=Math.min(...values);
- const max=Math.max(...values);
- const range=max-min||1;
+ const bounds=_scaleBounds(data,unit);
+ if(!bounds)return;
+ const minimum=bounds.minimum;
+ const maximum=bounds.maximum;
+ const step=bounds.step;
+ const axisWidth=52;
+ const right=4;
+ const top=4;
+ const bottom=4;
+ const chartWidth=w-axisWidth-right;
+ const chartHeight=h-top-bottom;
+ const y=value=>top+(maximum-value)/(maximum-minimum)*chartHeight;
+ ctx.font='10px monospace';
+ ctx.textAlign='left';
+ ctx.textBaseline='middle';
+ const tickCount=Math.round((maximum-minimum)/step);
+ for(let index=0;index<=tickCount;index++){
+  const tick=minimum+index*step;
+  const py=y(tick);
+  ctx.beginPath();
+  ctx.strokeStyle='#334155';
+  ctx.lineWidth=1;
+  ctx.moveTo(axisWidth,py);
+  ctx.lineTo(w-right,py);
+  ctx.stroke();
+  ctx.fillStyle='#94a3b8';
+  const digits=step<1?1:0;
+  ctx.fillText(`${tick.toFixed(digits)}${unit||''}`,2,py);
+ }
+ ctx.beginPath();
+ ctx.strokeStyle='#475569';
+ ctx.lineWidth=1;
+ ctx.moveTo(axisWidth,top);
+ ctx.lineTo(axisWidth,h-bottom);
+ ctx.stroke();
  const now=Date.now();
  const cutoff=now-5*60*1000;
  ctx.beginPath();
  ctx.strokeStyle=color;
  ctx.lineWidth=2;
  let started=false;
- data.forEach(d=>{
-  if(d.t<cutoff)return;
-  const x=(d.t-cutoff)/(now-cutoff)*w;
-  const y=h-3-(d.v-min)/range*(h-6);
-  if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);
+ (data||[]).forEach(item=>{
+  if(item.t<cutoff)return;
+  const x=axisWidth+(item.t-cutoff)/(now-cutoff)*chartWidth;
+  const py=y(item.v);
+  if(!started){ctx.moveTo(x,py);started=true;}else ctx.lineTo(x,py);
  });
  ctx.stroke();
 }
+function _redrawSysSparklines(){
+ Object.keys(_sysHistory).forEach(key=>{
+  const unit=key==='cpu'?'%':'°C';
+  const color=key==='cpu'?'#fbbf24':'#38bdf8';
+  _drawSparkline(`spark_${key}`,_sysHistory[key],color,unit);
+ });
+}
 function metricRow(label,value,color,sparkId){
  const style=color?' style="color:'+color+'"':'';
- const spark=sparkId?`<canvas id="${sparkId}" class="sparkline" width="600" height="28"></canvas>`:'';
+ const spark=sparkId?`<canvas id="${sparkId}" class="sparkline" width="600" height="56"></canvas>`:'';
  return `<tr><td class="metric-label">${esc(label)}</td><td class="metric-value"${style}>${esc(value)}</td><td class="metric-chart">${spark}</td></tr>`;
 }
 function cpuColor(value){const number=Number(value);if(!Number.isFinite(number))return '';return number>=80?'#f87171':number>=50?'#fbbf24':'#4ade80';}
@@ -449,10 +511,7 @@ async function majSysTemp(){
   if(valid)_pushSysHistory('cpu',percent);
   rows.push(metricRow('Charge CPU',valid?formatPercent(percent):'mesure en cours...',valid?cpuColor(percent):'','spark_cpu'));
   table.innerHTML=rows.length?rows.join(''):'<tr><td colspan="3" class="note">Aucune sonde exposée</td></tr>';
-  setTimeout(()=>{
-   temps.forEach((z,i)=>_drawSparkline(`spark_temp_${i}`,_sysHistory[`temp_${i}`],'#38bdf8'));
-   if(valid)_drawSparkline('spark_cpu',_sysHistory.cpu,'#fbbf24');
-  },0);
+  setTimeout(_redrawSysSparklines,0);
   renderResourceGauge('r2s_ram',d.ram,'RAM — occupée');
   renderResourceGauge('r2s_emmc',d.emmc,'eMMC — utilisé');
  }catch(e){table.innerHTML=`<tr><td colspan="3" class="note err">Erreur lecture : ${esc(e.message)}</td></tr>`;}
@@ -491,56 +550,56 @@ function renderNetworkDiagram(d){
  const carA=connected(wallA);
  const carB=connected(wallB);
  const compact=container.clientWidth<650;
- const seColor=linkColor(healthSE,healthTenda);
+ const seNanoColor=linkColor(healthSE,healthNano);
  const nanoColor=linkColor(healthNano,healthTenda);
  const ctrlColor=linkColor(healthCtrl,healthTenda);
  const tendaDeltaColor=linkColor(healthTenda,healthDelta);
  const deltaAColor=linkColor(healthDelta,healthA);
  const deltaBColor=linkColor(healthDelta,healthB);
  const layout=compact?{
-  viewBox:'0 0 400 700',
+  viewBox:'0 0 400 840',
   images:[
-   {src:'/api/images/solaredge_se10k',x:10,y:35,w:50,h:90,label:'SolarEdge',lx:35,ly:25},
-   {src:'/api/images/nanopi_r2s',x:140,y:40,w:90,h:65,label:'NanoPi',lx:185,ly:30},
-   {src:'/api/images/goe_controller',x:280,y:40,w:90,h:65,label:'Go-E Controller',lx:325,ly:30},
-   {src:'/api/images/switch_tenda',x:110,y:200,w:120,h:60,label:'Switch Tenda',lx:170,ly:280},
-   {src:'/api/images/switch_delta',x:270,y:200,w:100,h:60,label:'Switch Delta',lx:320,ly:190}
+   {src:'/api/images/nanopi_r2s',x:110,y:40,w:140,h:90,label:'NanoPi',lx:180,ly:25},
+   {src:'/api/images/solaredge_se10k',x:280,y:40,w:60,h:100,label:'SolarEdge',lx:310,ly:25},
+   {src:'/api/images/switch_tenda',x:60,y:220,w:120,h:60,label:'Switch Tenda',lx:120,ly:305},
+   {src:'/api/images/goe_controller',x:220,y:220,w:100,h:70,label:'Go-E Controller',lx:270,ly:315},
+   {src:'/api/images/switch_delta',x:140,y:360,w:120,h:70,label:'Switch Delta',lx:200,ly:350}
   ],
   links:[
-   {d:'M35 125 V150 H130 V200',color:seColor},
-   {d:'M185 105 V170 H160 V200',color:nanoColor},
-   {d:'M325 105 V180 H180 V200',color:ctrlColor},
-   {d:'M230 230 H270',color:tendaDeltaColor},
-   {d:'M300 260 V320 H125 V380',color:deltaAColor},
-   {d:'M340 260 V340 H285 V380',color:deltaBColor}
+   {d:'M280 90 H270 V160 H220 V130',color:seNanoColor},
+   {d:'M140 130 V180 H120 V220',color:nanoColor},
+   {d:'M220 250 H180',color:ctrlColor},
+   {d:'M170 280 V320 H140 V360',color:tendaDeltaColor},
+   {d:'M160 430 V480 H105 V540',color:deltaAColor},
+   {d:'M240 430 V500 H295 V540',color:deltaBColor}
   ],
   wallboxes:[
-   {name:'A',wall:wallA,x:80,y:380,w:90,h:130,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:55,carY:600,carW:140,carH:70},
-   {name:'B',wall:wallB,x:240,y:380,w:90,h:130,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:215,carY:600,carW:140,carH:70}
+   {name:'A',wall:wallA,x:60,y:540,w:90,h:130,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:40,carY:740,carW:140,carH:70},
+   {name:'B',wall:wallB,x:250,y:540,w:90,h:130,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:220,carY:740,carW:140,carH:70}
   ]
- } : {
-  viewBox:'0 0 1000 600',
+} : {
+  viewBox:'0 0 1200 500',
   images:[
-   {src:'/api/images/solaredge_se10k',x:30,y:40,w:70,h:120,label:'Onduleur SolarEdge',lx:65,ly:25},
-   {src:'/api/images/nanopi_r2s',x:200,y:50,w:120,h:90,label:'NanoPi R2S',lx:260,ly:35},
-   {src:'/api/images/goe_controller',x:400,y:50,w:120,h:90,label:'Go-E Controller',lx:460,ly:35},
-   {src:'/api/images/switch_delta',x:760,y:50,w:120,h:80,label:'Switch Delta',lx:820,ly:35},
-   {src:'/api/images/switch_tenda',x:200,y:300,w:140,h:70,label:'Switch Tenda',lx:270,ly:395}
+   {src:'/api/images/nanopi_r2s',x:350,y:40,w:140,h:100,label:'NanoPi R2S',lx:420,ly:25},
+   {src:'/api/images/solaredge_se10k',x:650,y:40,w:70,h:120,label:'Onduleur SolarEdge',lx:685,ly:25},
+   {src:'/api/images/switch_tenda',x:250,y:250,w:140,h:70,label:'Switch Tenda',lx:320,ly:345},
+   {src:'/api/images/goe_controller',x:500,y:250,w:120,h:90,label:'Go-E Controller',lx:560,ly:365},
+   {src:'/api/images/switch_delta',x:900,y:40,w:120,h:80,label:'Switch Delta',lx:960,ly:25}
   ],
   links:[
-   {d:'M65 160 V190 H230 V300',color:seColor},
-   {d:'M270 140 V300',color:nanoColor},
-   {d:'M460 140 V220 H310 V300',color:ctrlColor},
-   {d:'M340 335 H560 V90 H760',color:tendaDeltaColor},
-   {d:'M780 130 V240 H670 V280',color:deltaAColor},
-   {d:'M840 130 V260 H870 V280',color:deltaBColor}
+   {d:'M650 100 H550 V170 H460 V140',color:seNanoColor},
+   {d:'M380 140 V200 H320 V250',color:nanoColor},
+   {d:'M500 285 H390',color:ctrlColor},
+   {d:'M250 285 H200 V390 H740 V80 H900',color:tendaDeltaColor},
+   {d:'M900 100 H870 V230 H800 V240',color:deltaAColor},
+   {d:'M1000 120 V240',color:deltaBColor}
   ],
   wallboxes:[
-   {name:'A',wall:wallA,x:620,y:280,w:100,h:140,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:600,carY:500,carW:140,carH:70},
-   {name:'B',wall:wallB,x:820,y:280,w:100,h:140,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:800,carY:500,carW:140,carH:70}
+   {name:'A',wall:wallA,x:750,y:240,w:100,h:130,car:carA,charge:charging(wallA),phaseCount:phases(wallA),carX:730,carY:410,carW:140,carH:70},
+   {name:'B',wall:wallB,x:950,y:240,w:100,h:130,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:930,carY:410,carW:140,carH:70}
   ]
- };
- const imageSvg=item=>`<image href="${item.src}" x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" preserveAspectRatio="xMidYMid meet"/><text x="${item.lx}" y="${item.ly}" text-anchor="middle" fill="#94a3b8" font-size="${compact?12:14}" font-family="system-ui,sans-serif">${esc(item.label)}</text>`;
+};
+const imageSvg=item=>`<image href="${item.src}" x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" preserveAspectRatio="xMidYMid meet"/><text x="${item.lx}" y="${item.ly}" text-anchor="middle" fill="#94a3b8" font-size="${compact?12:14}" font-family="system-ui,sans-serif">${esc(item.label)}</text>`;
  const wallboxSvg=item=>{
   const cx=item.x+item.w/2;
   const cy=item.y+item.h*0.68;
@@ -575,9 +634,9 @@ function renderNetworkDiagram(d){
   content+=wallboxSvg(item);
   if(item.car)content+=carSvg(item);
  });
- container.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${layout.viewBox}" style="display:block;width:100%;height:auto;max-width:100%;" role="img" aria-label="Schéma du réseau">${content}</svg>`;
+ container.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${layout.viewBox}" preserveAspectRatio="xMidYMid meet" style="display:block;width:100%;height:auto;max-width:100%;" role="img" aria-label="Schéma du réseau">${content}</svg>`;
 }
-window.addEventListener('resize',()=>{if(latestData)renderNetworkDiagram(latestData);});
+window.addEventListener('resize',()=>{if(latestData)renderNetworkDiagram(latestData);_redrawSysSparklines();});
 document.getElementById('logs_output').addEventListener('scroll',function(){logsFollow=this.scrollHeight-this.scrollTop-this.clientHeight<24;});
 renderGauges({});renderWallboxPhotos({});renderHealth({});renderTagsManage();renderTagsHistory();updateTagSaveState();setInterval(maj,1000);setInterval(()=>{if(latestData){renderWallboxPhotos(latestData);renderNetworkDiagram(latestData);}},100);setInterval(majSysTemp,5000);setInterval(()=>{if(simulationToken&&document.getElementById('simulation').classList.contains('active'))refreshSimulationStatus();},5000);maj();majSysTemp();chargerTags();
 </script></body></html>"""
