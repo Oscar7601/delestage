@@ -498,7 +498,7 @@ class SimulationClient:
             self.start_heartbeat()
             if self.start_after_register:
                 self.start_after_register = False
-                self.run("start")
+                self.start()
         elif action == "start":
             self.active = result.get("state") == "ACTIVE"
             self.start_heartbeat()
@@ -522,11 +522,16 @@ class SimulationClient:
     def start(self):
         if self.busy:
             return
+        try:
+            payload = self.app.payload()
+        except ValueError as exc:
+            self.app.show_error(str(exc))
+            return
         if not self.registered:
             self.start_after_register = True
             self.run("register")
         else:
-            self.run("start")
+            self.run("start", payload)
 
     def stop(self):
         if self.registered:

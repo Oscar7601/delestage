@@ -412,10 +412,12 @@ class SimulationPackManager:
             self._write_session(data)
             return self._public_session(data, now)
 
-    def _start(self, token, now):
+    def _start(self, token, now, payload=None):
         with self._session_lock():
             data = self._read_session()
             self._check_session_token(data, token)
+            if payload is not None:
+                data["payload"] = self._payload(payload)
             state = data.get("state")
             if state not in ("READY", "START_REQUESTED", "ACTIVE"):
                 raise PermissionError("La session ne peut pas démarrer")
@@ -490,7 +492,7 @@ class SimulationPackManager:
         if action == "heartbeat":
             return self._heartbeat(token, peer_ip, payload, now)
         if action == "start":
-            return self._start(token, now)
+            return self._start(token, now, payload)
         if action == "advance_time":
             return self._advance_time(token, peer_ip, payload, now)
         if action == "stop":

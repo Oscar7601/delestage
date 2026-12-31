@@ -123,6 +123,26 @@ class SimulationPackTests(unittest.TestCase):
         self.assertEqual(reused["state"], "READY")
         self.assertNotEqual(reused["session_id"], session_id)
 
+    def test_start_carries_payload_for_remote_clients(self):
+        access = self.unlock()
+        token = self.registration_token(self.manager.create_pack(access, now=100))
+        self.manager.agent("register", token, "100.64.0.2", now=100)
+        payload = {
+            "intro": [1, 2, 3],
+            "appt_a": [4, 5, 6],
+            "appt_b": [0, 0, 0],
+            "car": {"A": 2, "B": 1},
+            "phases": {"A": 1, "B": 3},
+            "request": {"A": 10, "B": 0},
+        }
+        requested = self.manager.agent("start", token, "100.64.0.2", payload, now=101)
+        self.assertEqual(requested["state"], "START_REQUESTED")
+        snapshot = self.manager.controller_snapshot(now=101)
+        self.assertEqual(snapshot["payload"], payload)
+        with self.assertRaises(ValueError):
+            self.manager.agent("start", token, "100.64.0.2", {"intro": [0]}, now=102)
+        self.assertEqual(self.manager.controller_snapshot(now=102)["state"], "START_REQUESTED")
+
     def test_grace_expiry_forces_recovery(self):
         access = self.unlock()
         token = self.registration_token(self.manager.create_pack(access, now=100))
