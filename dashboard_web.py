@@ -145,11 +145,14 @@ HTML = r"""<!DOCTYPE html>
 <style>
 body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}h1{font-size:20px}.mode-badge{font-size:20px;line-height:1.2;padding:2px 10px;vertical-align:middle}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tabs{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}.tab,button,.btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 11px;cursor:pointer;text-decoration:none}.tab.active{border-color:#38bdf8;color:#38bdf8}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start}.card{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:13px}.card h2,.card h3{font-size:14px;color:#94a3b8;margin:0 0 9px}.badge{display:inline-block;border:1px solid #475569;border-radius:12px;padding:3px 8px;font-size:12px}.ok{color:#4ade80;border-color:#166534}.warn{color:#fbbf24;border-color:#92400e}.err{color:#f87171;border-color:#991b1b}.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font:12px monospace;line-height:1.2;height:14.4em;min-height:14.4em;overflow-y:auto;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px;border-bottom:1px solid #334155;vertical-align:top}input,select{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:5px;padding:7px;margin:3px 0;max-width:100%}label{display:block;font-size:12px;color:#94a3b8;margin-top:7px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.note{font-size:12px;color:#94a3b8;line-height:1.5}#ramp{white-space:pre-line}pre{white-space:pre-wrap}.danger{color:#f87171}details{margin-top:6px}summary{cursor:pointer;color:#94a3b8}.goe-photo-card{text-align:left;display:flex;gap:12px;align-items:flex-start;min-height:430px}.goe-info{flex:1 1 auto;min-width:0}.goe-photo{position:relative;flex:0 0 clamp(170px,16vw,240px);width:100%;max-width:240px;aspect-ratio:800/1280;margin:0 0 0 auto}.goe-photo img{display:block;width:100%;height:100%}.goe-led{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);background:#2b303a;box-shadow:0 0 3px #0008}.goe-power{position:absolute;right:26%;top:67.8537%;transform:translateY(-50%);color:#fff;font-family:monospace;font-size:clamp(12px,1.2vw,20px);font-weight:700;pointer-events:none;text-align:right;white-space:nowrap;text-shadow:0 1px 2px #000}.photo-details{text-align:left;font-size:13px;line-height:1.55;color:#e2e8f0;margin:0}.wallbox-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:6px 0;font:11px monospace}.wallbox-table td{padding:3px 4px;text-align:center;border-bottom:1px solid #334155}.wallbox-table td:first-child{width:38%;text-align:left}.wallbox-table .wallbox-table-empty{background:transparent;border:0}.wallbox-table .wallbox-table-heading{color:#94a3b8;font-weight:700}.photo-details span[data-photo-status]{font-size:12px;font-weight:700}.photo-automode{display:inline-block;border:1px solid transparent;border-radius:10px;padding:0 4px;line-height:1.35}.photo-automode.active{border-color:#cbd5e1;color:#f8fafc}.photo-legend{font-size:11px;margin-top:8px}.gauge-card{min-width:0;padding:10px}.gauge-legend{margin-bottom:8px}.gauges{display:grid;gap:4px;width:100%}.gauge-row{display:flex;gap:6px;align-items:flex-start;width:100%}.gauge-label{flex:0 0 30px;font-size:12px;color:#94a3b8;padding-top:3px}.gauge-main{flex:1 1 auto;min-width:0}.gauge-track{position:relative;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px}.gauge-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#38bdf8;border-radius:3px 0 0 3px;transition:width .25s}.gauge-fill.warn{background:#fbbf24}.gauge-fill.err{background:#f87171}.gauge-target,.gauge-limit{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fbbf24}.gauge-limit{background:#f87171}.gauge-ticks{position:relative;height:12px;margin-top:1px;font-size:9px;color:#94a3b8}.gauge-tick{position:absolute;transform:translateX(-50%);white-space:nowrap}.gauge-tick:first-child{transform:none}.gauge-tick:last-child{transform:translateX(-100%)}.gauge-value{flex:0 0 64px;text-align:left;font:12px monospace;color:#e2e8f0;white-space:nowrap;padding-top:2px}.logs-card{margin-top:12px}.overview-grid{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}.overview-grid .gauge-card{display:flex;flex-direction:column}.overview-grid .gauge-card .gauge-value{flex:0 0 auto;min-width:52px;text-align:right}.overview-grid .gauge-card .intro-note,.overview-grid .gauge-card .phase-note{margin-top:auto;padding-top:8px}.secondary-grid{grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:stretch;margin-top:16px}.wallbox-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}.secondary-grid .logs-card{margin-top:0;min-height:430px;display:flex;flex-direction:column;align-self:stretch;overflow:auto}.secondary-grid .logs-card .actions{margin-bottom:8px}.secondary-grid .logs-card .logs{flex:1 1 auto;height:14.4em;min-height:14.4em;resize:vertical;overflow-y:auto;overflow-x:hidden}.tags-grid{grid-template-columns:minmax(280px,1fr) minmax(0,2fr);align-items:start}.tags-grid .card{min-width:0}.tags-grid table{table-layout:fixed}.tags-grid td{overflow-wrap:anywhere}.tag-delete{display:inline;margin-left:5px;padding:2px 5px;font-size:11px}button:disabled{cursor:not-allowed;opacity:.45;background:#0f172a;color:#64748b}.history-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}.history-controls label{margin-top:0}@media(max-width:1200px){.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.secondary-grid{grid-template-columns:1fr}.secondary-grid .logs-card{min-height:300px}.goe-photo-card{min-height:360px}}@media(max-width:800px){.overview-grid,.wallbox-pair,.tags-grid{grid-template-columns:1fr}.goe-photo-card{min-height:0;flex-wrap:wrap}.goe-photo{flex-basis:170px;margin:0 auto}.tags-grid{grid-template-columns:1fr}}
 .resource-row td{padding-top:0;border-bottom:0}.metric-table .resource-metric-row td{border-bottom:0}.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:4px}.resource-bar{display:flex;height:10px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:3px 8px;margin-top:3px;font-size:9px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}#health .card{padding:10px}#health .card h3{margin-bottom:6px}.metric-table{width:100%;border-collapse:collapse;table-layout:fixed}.metric-table td{padding:2px 8px;border-bottom:1px solid #334155;vertical-align:middle}.metric-table .metric-label{width:20%;color:#94a3b8}.metric-table .metric-label.resource-metric-label{color:#cbd5e1}.metric-table .metric-value{width:12%;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}.metric-table .metric-chart{width:68%;padding-left:12px}.sparkline{display:block;width:100%;height:48px;min-width:0}@media(max-width:600px){.metric-table .metric-label{width:28%}.metric-table .metric-value{width:22%}.metric-table .metric-chart{width:50%}}.network-legend{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:10px;color:#94a3b8}.network-legend span{white-space:nowrap}.network-legend i{display:inline-block;width:16px;height:2px;margin-right:4px;vertical-align:middle}#network_diagram{display:flex;justify-content:center}#network_diagram svg{max-height:calc(100vh - 440px)}@media(max-width:650px){#network_diagram svg{max-height:none}}.cooldown-gauge{height:8px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden;margin:5px 0 8px}.cooldown-fill{height:100%;width:0;background:#fbbf24;transition:width .25s}.network-card-head{display:flex;justify-content:flex-start;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}.network-card-head h3{margin:0}.network-view-controls{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;border:1px solid #64748b;border-radius:6px;padding:4px 6px}.network-view-side{font-size:12px;font-weight:600;color:#94a3b8;white-space:nowrap}.network-view-side.active{color:#f8fafc}.network-toggle{position:relative;box-sizing:border-box;flex:0 0 64px;width:64px;height:30px;padding:0;border:2px solid #f8fafc;border-radius:999px;background:linear-gradient(90deg,#22c55e 0 50%,#dc2626 50% 100%);box-shadow:0 0 0 2px #0f172a,0 2px 6px #0008;cursor:pointer}.network-toggle[aria-pressed="true"]{background:linear-gradient(90deg,#dc2626 0 50%,#22c55e 50% 100%)}.network-toggle-thumb{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#f8fafc;box-shadow:0 1px 3px #0008;transition:left .18s ease}.network-toggle[aria-pressed="true"] .network-toggle-thumb{left:37px}
+.metric-table{display:flex;flex-direction:column;width:100%}.metric-row{display:grid;grid-template-columns:130px 130px minmax(0,1fr);column-gap:8px;align-items:center;min-width:0;padding:2px 0;border-bottom:0}.metric-row .metric-label,.metric-row .metric-value{width:auto;white-space:nowrap}.metric-row .metric-label{color:#94a3b8}.metric-row .metric-label.resource-metric-label{color:#cbd5e1}.metric-row .metric-value{text-align:left;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}.metric-row .metric-chart{width:auto;min-width:0;padding-left:12px}.metric-row.metric-separator{border-top:1px solid #475569;margin-top:4px;padding-top:6px}.sparkline{display:block;width:100%;height:48px;min-width:0}.sparkline svg{display:block;width:100%;height:48px}@media(max-width:600px){.metric-row{grid-template-columns:110px 105px minmax(0,1fr);column-gap:6px}.metric-row .metric-chart{padding-left:6px}.metric-row .metric-label,.metric-row .metric-value{white-space:normal}}
+.energy-diagram{width:100%;background:#0f172a;border:1px solid #334155;border-radius:8px;overflow-x:auto}.energy-diagram svg{display:block;width:100%;height:auto;max-height:70vh}.energy-flow-path{stroke-dasharray:10 10;animation:energyFlow 1.2s linear infinite}.energy-values{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}.energy-value-card{background:#0f172a;border:1px solid #334155;border-radius:8px;padding:8px;min-width:0}.energy-value-card h4{font-size:12px;color:#94a3b8;margin:0 0 5px}.energy-value-card strong{display:block;font:700 16px monospace;color:#f8fafc}.energy-value-card span{display:block;font-size:11px;color:#cbd5e1;margin-top:3px}.energy-value-card small{display:block;font-size:9px;color:#94a3b8;margin-top:4px;overflow-wrap:anywhere}@keyframes energyFlow{to{stroke-dashoffset:-40}}@media(max-width:800px){.energy-values{grid-template-columns:repeat(2,minmax(0,1fr))}.energy-diagram svg{min-width:720px}}@media(prefers-reduced-motion:reduce){.energy-flow-path{animation:none}.energy-diagram animateMotion{display:none}}
 </style></head><body>
 <div class="top"><h1>⚡ Délestage dynamique — Bonvillars <span id="mode" class="badge mode-badge err">INDISPONIBLE</span></h1></div>
 <div class="tabs">
 <button class="tab active" onclick="showTab('overview',this)">Vue d'ensemble</button>
 <button class="tab" onclick="showTab('health',this)">Santé</button>
+<button class="tab" onclick="showTab('energy',this)">Flux d'énergie</button>
 <button class="tab" onclick="showTab('tags',this)">Tags NFC</button>
 <button class="tab" onclick="showTab('simulation',this)">Mode simulation</button>
 <!-- HISTORY_TAB -->
@@ -162,7 +165,8 @@ body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;
 </div><div class="grid secondary-grid"><div id="wallbox_photos" class="wallbox-pair"></div>
 <div class="card logs-card"><h3>Journaux et traces</h3><div class="actions"><button onclick="chargerLogs()">Actualiser les journaux</button><button onclick="copierLogs()">Copier les journaux</button><button onclick="chargerTrace()">Aperçu CSV — 60 dernières lignes</button><a class="btn" href="/api/trace.csv" download="trace_bonvillars.csv">Télécharger la trace complète CSV</a></div><div id="logs_output" class="logs">En attente...</div><pre id="trace" class="logs" style="display:none"></pre></div></div>
 </section>
-<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Température, charge et stockage du NanoPi</h3><table class="metric-table"><colgroup><col style="width:20%"><col style="width:12%"><col style="width:68%"></colgroup><tbody id="r2s_metrics"><tr><td colspan="3" class="note">Lecture...</td></tr></tbody></table></div><div class="card" style="margin-bottom:12px"><div class="network-card-head"><h3>Représentation du réseau</h3><div class="network-view-controls" aria-label="Vue du schéma"><span id="network_real_label" class="network-view-side active">Etat réel</span><button id="network_view_toggle" class="network-toggle" type="button" onclick="toggleNetworkView()" aria-pressed="false" aria-label="affichage état réel"><span class="network-toggle-thumb" aria-hidden="true"></span></button><span id="network_simulated_label" class="network-view-side">Etat simulé</span></div></div><div id="network_diagram" style="width:100%;background:#0f172a;border:1px solid #334155;border-radius:8px;overflow:hidden"></div><div class="network-legend" aria-label="Légende des liaisons Ethernet"><span><i style="background:#4ade80"></i>Sain</span><span><i style="background:#fbbf24"></i>Dégradé</span><span><i style="background:#f87171"></i>Hors ligne</span></div></div><div class="grid" id="health_grid"></div></section>
+<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Température, charge et stockage du NanoPi</h3><div class="metric-table" id="r2s_metrics"><div class="metric-row"><div class="note">Lecture...</div></div></div></div><div class="card" style="margin-bottom:12px"><div class="network-card-head"><h3>Représentation du réseau</h3><div class="network-view-controls" aria-label="Vue du schéma"><span id="network_real_label" class="network-view-side active">Etat réel</span><button id="network_view_toggle" class="network-toggle" type="button" onclick="toggleNetworkView()" aria-pressed="false" aria-label="affichage état réel"><span class="network-toggle-thumb" aria-hidden="true"></span></button><span id="network_simulated_label" class="network-view-side">Etat simulé</span></div></div><div id="network_diagram" style="width:100%;background:#0f172a;border:1px solid #334155;border-radius:8px;overflow:hidden"></div><div class="network-legend" aria-label="Légende des liaisons Ethernet"><span><i style="background:#4ade80"></i>Sain</span><span><i style="background:#fbbf24"></i>Dégradé</span><span><i style="background:#f87171"></i>Hors ligne</span></div></div><div class="grid" id="health_grid"></div></section>
+<section id="energy" class="panel"><div class="card"><div class="network-card-head"><h3>Flux d'énergie</h3><div class="network-view-controls" aria-label="Mode des flux"><span id="energy_real_label" class="network-view-side active">Mode réel</span><button id="energy_view_toggle" class="network-toggle" type="button" onclick="toggleEnergyView()" aria-pressed="false" aria-label="affichage mode réel"><span class="network-toggle-thumb" aria-hidden="true"></span></button><span id="energy_simulated_label" class="network-view-side">Mode simulé</span></div><span id="energy_mode" class="badge">MESURES RÉELLES</span></div><p class="note">La hauteur des canaux est proportionnelle à la puissance absolue. Les flux vont de gauche à droite en consommation et de droite à gauche en production. Les calculs sont effectués dans le navigateur à partir des mesures transmises ; une valeur négative signale une production ou une injection.</p><div id="energy_diagram" class="energy-diagram"></div><div id="energy_values" class="energy-values"></div><p id="energy_status" class="note"></p><div class="network-legend" aria-label="Légende des flux"><span><i style="background:#38bdf8"></i>Réseau / introduction</span><span><i style="background:#4ade80"></i>Communs / PV / batterie</span><span><i style="background:#fb923c"></i>Appartement</span><span><i style="background:#fbbf24"></i>Borne Go-E</span></div></div></section>
 <section id="tags" class="panel"><div class="grid tags-grid"><div class="card"><h3>Enregistrer un tag</h3><label>Serial NFC (hexadécimal)</label><input id="tag_serial" name="nfc_serial" type="text" placeholder="ex. 000000000000b1269277" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" required oninput="updateTagSaveState()"><p id="tag_scan_note" class="note">Un scan récent préremplit le serial ; vous pouvez ensuite choisir son libellé.</p><label>Libellé facultatif</label><input id="tag_label" name="nfc_label" type="text" placeholder="Voiture / utilisateur" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"><label>Mot de passe du compte delestage</label><input id="tag_password" type="password" autocomplete="current-password" required oninput="updateTagSaveState()"><div class="actions"><button id="tag_save" onclick="ajouterTag()" disabled>Enregistrer</button></div><p class="note">Le mot de passe est vérifié sur le NanoPi et n'est jamais enregistré. Tout tag enregistré peut activer l'autoconsommation sur la borne sur laquelle il est scanné.</p><h3>Tags enregistrés</h3><div id="tags_manage">Chargement...</div></div>
 <div class="card"><h3>Historique des scans NFC</h3><div class="history-controls"><div><label for="tag_history_filter">Filtrer par tag ou libellé</label><input id="tag_history_filter" placeholder="Tag ou libellé" autocomplete="off" data-bwignore="true" data-form-type="other" oninput="renderTagsHistory()"></div><div><label for="tag_history_date">Filtrer par date</label><input id="tag_history_date" type="date" onchange="renderTagsHistory()"></div><div><label for="tag_history_sort">Trier par</label><select id="tag_history_sort" onchange="renderTagsHistory()"><option value="date_desc">Date — récent d'abord</option><option value="date_asc">Date — ancien d'abord</option><option value="serial_asc">Tag — A à Z</option><option value="label_asc">Libellé — A à Z</option></select></div></div><div id="tags_history">Chargement...</div></div></div></section>
 <section id="simulation" class="panel"><div class="grid">
@@ -175,6 +179,8 @@ let simulationToken = null;
 let latestData = null;
 let networkView = 'real';
 let networkControllerMode = null;
+let energyView = 'real';
+let energyControllerMode = null;
 let logsFollow = true;
 let tagsCache = [];
 let nfcScanKeys = {};
@@ -352,7 +358,210 @@ function renderGauges(d){
  document.getElementById('appt_a_gauges').innerHTML=apptA.map((value,index)=>gaugeRow(`appt_a_l${index+1}`,`L${index+1}`,value,35,25,32,5)).join('');
  document.getElementById('appt_b_gauges').innerHTML=apptB.map((value,index)=>gaugeRow(`appt_b_l${index+1}`,`L${index+1}`,value,35,25,32,5)).join('');
 }
-function showTab(id,button){document.querySelectorAll('.panel').forEach(e=>e.classList.remove('active'));document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));document.getElementById(id).classList.add('active');if(button)button.classList.add('active');if(id==='health'){if(latestData)renderNetworkSelection();_redrawSysSparklines();}if(id==='tags')chargerTags();if(id==='simulation'&&simulationToken)refreshSimulationStatus();}
+let energySignature='';
+function energyNumber(value){const number=Number(value);return Number.isFinite(number)?number:0;}
+function energyVector(values){
+ if(!Array.isArray(values)||values.length!==3)return null;
+ const vector=values.map(value=>{
+  if(value===null||value===undefined||value==='')return null;
+  const number=Number(value);
+  return Number.isFinite(number)?number:null;
+ });
+ return vector.every(value=>value!==null)?vector:null;
+}
+function energyRound(value){return Number(value.toFixed(3));}
+function energyNode(currents,voltages){
+ const phases=currents.map((current,index)=>current*voltages[index]/1000);
+ return {power_kw:energyRound(phases.reduce((total,value)=>total+value,0)),phases:phases.map(energyRound)};
+}
+function energyDirection(value,negative,positive){
+ if(value < -0.0005)return negative;
+ if(value > 0.0005)return positive;
+ return 'idle';
+}
+function energyUnavailable(simulated,reason){return {available:false,simulated:simulated,reason:reason};}
+function calculateEnergyFlow(raw){
+ if(!raw)return null;
+ const simulated=raw.simulated===true;
+ const intro=energyVector(raw.intro);
+ const apptA=energyVector(raw.appt_a);
+ const apptB=energyVector(raw.appt_b);
+ const walls=Array.isArray(raw.wallboxes)?raw.wallboxes:[];
+ const wallA=walls.find(wall=>wall&&wall.name==='A');
+ const wallB=walls.find(wall=>wall&&wall.name==='B');
+ if(!intro||!apptA||!apptB||!wallA||!wallB)return energyUnavailable(simulated,'Mesures indisponibles');
+ const wallCurrents=[wallA,wallB].map(wall=>{
+  const currents=energyVector(wall.currents);
+  return currents?(wall.current_valid?currents:[0,0,0]):null;
+ });
+ const wallboxesKnown=wallCurrents.every(Boolean)&&[wallA,wallB].every(wall=>wall.current_valid||!wall.car_present);
+ const measurementsOkay=Boolean(raw.intro_valid&&raw.ctrl_valid);
+ const sourceOkay=simulated?measurementsOkay:Boolean(measurementsOkay&&raw.intro_ok&&raw.ctrl_ok);
+ let voltages=[0,0,0];
+ let voltageValid=false;
+ let voltageSource=null;
+ if(simulated){
+  voltages=[230,230,230];
+  voltageValid=true;
+  voltageSource='simulation';
+ }else{
+  const voltageVectors=[wallA,wallB].map(wall=>energyVector(wall.voltages));
+  voltageValid=Boolean(wallA.voltage_valid&&wallB.voltage_valid&&wallA.voltage_source==='controller'&&wallB.voltage_source==='controller'&&voltageVectors.every(vector=>vector&&vector.every(voltage=>Number.isFinite(voltage)&&voltage>=0)));
+  if(voltageValid){voltages=voltageVectors[0];voltageSource='controller';}
+ }
+ if(!sourceOkay||!wallboxesKnown||!voltageValid){
+  let reason='Courants des bornes indisponibles';
+  if(!simulated&&(!raw.intro_ok||!raw.ctrl_ok))reason='Go-E Controller ou onduleur indisponible';
+  else if(!measurementsOkay)reason='Mesures indisponibles';
+  else if(!voltageValid)reason='Tensions indisponibles';
+  return energyUnavailable(simulated,reason);
+ }
+ const voltageOkay=voltages.every((voltage,index)=>{
+  if(!Number.isFinite(voltage)||voltage<0)return false;
+  const hasCurrent=[intro,apptA,apptB,wallCurrents[0],wallCurrents[1]].some(values=>values[index]!==0);
+  return !hasCurrent||voltage>0;
+ });
+ if(!voltageOkay)return energyUnavailable(simulated,'Tensions indisponibles');
+ const communs=intro.map((value,index)=>value-apptA[index]-apptB[index]);
+ const apartmentA=apptA.map((value,index)=>value-wallCurrents[0][index]);
+ const apartmentB=apptB.map((value,index)=>value-wallCurrents[1][index]);
+ const makeNode=(currents,negative,positive)=>{
+  const node=energyNode(currents,voltages);
+  node.direction=energyDirection(node.power_kw,negative,positive);
+  return node;
+ };
+ return {
+  available:true,
+  simulated:simulated,
+  unit:'kW',
+  voltage_source:voltageSource,
+  phase_voltages:voltages.map(value=>Number(value.toFixed(2))),
+  introduction:makeNode(intro,'house_to_grid','grid_to_house'),
+  communs:makeNode(communs,'producer','consumer'),
+  appts:{
+   A:{
+    apartment:makeNode(apartmentA,'producer','consumer'),
+    wallbox:makeNode(wallCurrents[0],'producer','consumer'),
+    total:makeNode(apptA,'producer','consumer')
+   },
+   B:{
+    apartment:makeNode(apartmentB,'producer','consumer'),
+    wallbox:makeNode(wallCurrents[1],'producer','consumer'),
+    total:makeNode(apptB,'producer','consumer')
+   }
+  }
+ };
+}
+function energyText(value){const number=energyNumber(value);return `${number>0?'+':''}${number.toFixed(2).replace('.',',')} kW`;}
+function energyDirectionText(direction){return ({grid_to_house:'Réseau → maison',house_to_grid:'Maison → réseau',producer:'Producteur',consumer:'Consommateur',idle:'Flux nul'})[direction]||'Inconnu';}
+function energyDirectionFromValue(value){const number=energyNumber(value);return number < -0.0005?'producer':number > 0.0005?'consumer':'idle';}
+function energyPhaseText(node){return (node.phases||[]).map((value,index)=>`L${index+1} ${energyNumber(value).toFixed(2).replace('.',',')} kW`).join(' · ');}
+function energyNodeSvg(node){
+ const centerX=node.x+node.w/2;
+ const hasValue=node.value!==undefined&&node.value!==null;
+ const titleY=node.y+node.h/2-(hasValue?12:0);
+ const direction=node.direction||energyDirectionFromValue(node.value);
+ return `<g><rect x="${node.x}" y="${node.y}" width="${node.w}" height="${node.h}" rx="10" fill="#1e293b" stroke="#475569" stroke-width="1"/><text x="${centerX}" y="${titleY}" text-anchor="middle" fill="#e2e8f0" font-family="system-ui,sans-serif" font-size="14" font-weight="600">${esc(node.label)}</text>${hasValue?`<text x="${centerX}" y="${node.y+node.h/2+7}" text-anchor="middle" fill="#f8fafc" font-family="monospace" font-size="12" font-weight="700">${esc(energyText(node.value))}</text><text x="${centerX}" y="${node.y+node.h/2+23}" text-anchor="middle" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="10">${esc(energyDirectionText(direction))}</text>`:''}</g>`;
+}
+function energyEdge(from,to,kind,node,maxPower){
+ const palette={grid:'#38bdf8',communs:'#4ade80',apartment:'#fb923c',wallbox:'#fbbf24'}[kind];
+ const reverse=energyNumber(node.power_kw)<-0.0005;
+ const start=reverse?to:from;
+ const end=reverse?from:to;
+ const path=`M${start[0]} ${start[1]} L${end[0]} ${end[1]}`;
+ const power=Math.abs(energyNumber(node.power_kw));
+ const direction=reverse?'right-to-left':'left-to-right';
+ if(power<=0.0005)return `<path d="${path}" fill="none" stroke="#475569" stroke-width="2" opacity=".45" data-power-kw="0" data-direction="idle"/>`;
+ const ratio=Math.min(1,power/Math.max(0.001,maxPower));
+ const height=2+10*ratio;
+ const particleRadius=2.5+1.5*ratio;
+ return `<path class="energy-flow-path" d="${path}" fill="none" stroke="${palette}" stroke-width="${height.toFixed(2)}" data-power-kw="${energyNumber(node.power_kw)}" data-direction="${direction}" marker-end="url(#energy-arrow-${kind})"/><circle r="${particleRadius.toFixed(2)}" fill="${palette}"><animateMotion dur="2.4s" repeatCount="indefinite" path="${path}"/></circle>`;
+}
+function energyDiagram(flow){
+ const nodes={
+  grid:{x:20,y:275,w:150,h:70,label:'Réseau'},
+  intro:{x:220,y:60,w:190,h:500,label:'Introduction générale',value:flow.introduction.power_kw,direction:flow.introduction.direction},
+  communs:{x:500,y:60,w:220,h:70,label:'Communs + PV + batterie',value:flow.communs.power_kw,direction:flow.communs.direction},
+  apptA:{x:500,y:190,w:220,h:150,label:'Appartement A',value:flow.appts.A.total.power_kw,direction:energyDirectionFromValue(flow.appts.A.total.power_kw)},
+  apptB:{x:500,y:410,w:220,h:150,label:'Appartement B',value:flow.appts.B.total.power_kw,direction:energyDirectionFromValue(flow.appts.B.total.power_kw)},
+  loadA:{x:850,y:190,w:220,h:60,label:'Charge appartement A',value:flow.appts.A.apartment.power_kw,direction:flow.appts.A.apartment.direction},
+  wallA:{x:850,y:280,w:220,h:60,label:'Borne Go-E A',value:flow.appts.A.wallbox.power_kw,direction:flow.appts.A.wallbox.direction},
+  loadB:{x:850,y:410,w:220,h:60,label:'Charge appartement B',value:flow.appts.B.apartment.power_kw,direction:flow.appts.B.apartment.direction},
+  wallB:{x:850,y:500,w:220,h:60,label:'Borne Go-E B',value:flow.appts.B.wallbox.power_kw,direction:flow.appts.B.wallbox.direction}
+ };
+ const powerNodes=[flow.introduction,flow.communs,flow.appts.A.total,flow.appts.A.apartment,flow.appts.A.wallbox,flow.appts.B.total,flow.appts.B.apartment,flow.appts.B.wallbox];
+ const maxPower=Math.max(0.001,...powerNodes.map(node=>Math.abs(energyNumber(node.power_kw))));
+ const defs=`<defs>${Object.entries({grid:'#38bdf8',communs:'#4ade80',apartment:'#fb923c',wallbox:'#fbbf24'}).map(([kind,color])=>`<marker id="energy-arrow-${kind}" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L12 6 L0 12 z" fill="${color}"/></marker>`).join('')}</defs>`;
+ const edges=[
+  energyEdge([170,310],[220,310],'grid',flow.introduction,maxPower),
+  energyEdge([410,95],[500,95],'communs',flow.communs,maxPower),
+  energyEdge([410,265],[500,265],'apartment',flow.appts.A.total,maxPower),
+  energyEdge([410,485],[500,485],'apartment',flow.appts.B.total,maxPower),
+  energyEdge([720,220],[850,220],'apartment',flow.appts.A.apartment,maxPower),
+  energyEdge([720,310],[850,310],'wallbox',flow.appts.A.wallbox,maxPower),
+  energyEdge([720,440],[850,440],'apartment',flow.appts.B.apartment,maxPower),
+  energyEdge([720,530],[850,530],'wallbox',flow.appts.B.wallbox,maxPower)
+ ];
+ return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 600" width="100%" role="img" aria-label="Diagramme animé des flux d’énergie">${defs}${edges.join('')}${Object.values(nodes).map(energyNodeSvg).join('')}</svg>`;
+}
+function energyValueCard(title,node,extra){
+ const direction=node.direction||energyDirectionFromValue(node.power_kw);
+ return `<div class="energy-value-card"><h4>${esc(title)}</h4><strong>${esc(energyText(node.power_kw))}</strong><span>${esc(energyDirectionText(direction))}</span><small>${esc(energyPhaseText(node))}</small>${extra?`<small>${esc(extra)}</small>`:''}</div>`;
+}
+function renderEnergyFlow(d){
+ const container=document.getElementById('energy_diagram');
+ if(!container)return;
+ d=d||latestData||{};
+ const simulated=energyView==='simulated';
+ const energyData=d.energy_data||{};
+ const raw=simulated?energyData.simulated:energyData.real;
+ const flow=raw?calculateEnergyFlow(raw):energyUnavailable(simulated,simulated?'Etat simulé indisponible : lancez une session de simulation.':'Etat réel indisponible : mesures réelles en attente.');
+ const signature=JSON.stringify({view:energyView,raw:raw||null});
+ const realLabel=document.getElementById('energy_real_label');
+ const simulatedLabel=document.getElementById('energy_simulated_label');
+ const button=document.getElementById('energy_view_toggle');
+ if(realLabel)realLabel.classList.toggle('active',!simulated);
+ if(simulatedLabel)simulatedLabel.classList.toggle('active',simulated);
+ if(button){
+  button.setAttribute('aria-pressed',simulated?'true':'false');
+  button.setAttribute('aria-label',simulated?'affichage mode simulé':'affichage mode réel');
+ }
+ const mode=document.getElementById('energy_mode');
+ if(mode){mode.textContent=simulated?'SIMULATION':'MESURES RÉELLES';mode.className=`badge ${simulated?'warn':flow.available?'ok':'err'}`;}
+ if(signature===energySignature)return;
+ energySignature=signature;
+ const values=document.getElementById('energy_values');
+ const status=document.getElementById('energy_status');
+ if(!flow||!flow.available){
+  container.innerHTML='<p class="note" style="padding:24px">Flux indisponibles.</p>';
+  if(values)values.innerHTML='';
+  if(status)status.textContent=flow&&flow.reason?flow.reason:'Les flux ne sont pas estimés sans mesures fiables.';
+  return;
+ }
+ container.innerHTML=energyDiagram(flow);
+ if(values){
+  const cardA=flow.appts.A;
+  const cardB=flow.appts.B;
+  values.innerHTML=[
+   energyValueCard('Introduction générale',flow.introduction),
+   energyValueCard('Communs + PV + batterie',flow.communs),
+   energyValueCard('Appartement A',cardA.total,`Appartement ${energyText(cardA.apartment.power_kw)} · Borne ${energyText(cardA.wallbox.power_kw)}`),
+   energyValueCard('Appartement B',cardB.total,`Appartement ${energyText(cardB.apartment.power_kw)} · Borne ${energyText(cardB.wallbox.power_kw)}`)
+  ].join('');
+ }
+ if(status)status.textContent=`Sens indicatif calculé dans le navigateur depuis les mesures · tensions ${flow.voltage_source==='simulation'?'simulées (230 V)':'mesurées du Go-E Controller'}.`;
+}
+function syncEnergyView(mode){
+ const normalized=mode==='MODE SIMULATION'?'SIMULATION':mode;
+ if(!normalized||normalized===energyControllerMode)return;
+ energyControllerMode=normalized;
+ energyView=normalized==='SIMULATION'?'simulated':'real';
+}
+function toggleEnergyView(){
+ energyView=energyView==='real'?'simulated':'real';
+ renderEnergyFlow(latestData||{});
+}
+function showTab(id,button){document.querySelectorAll('.panel').forEach(e=>e.classList.remove('active'));document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));document.getElementById(id).classList.add('active');if(button)button.classList.add('active');if(id==='health'){if(latestData)renderNetworkSelection();_redrawSysSparklines();}if(id==='energy')renderEnergyFlow();if(id==='tags')chargerTags();if(id==='simulation'&&simulationToken)refreshSimulationStatus();}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function healthLabel(state){const labels={HEALTHY:'SAIN',DEGRADED:'DÉGRADÉ',OFFLINE:'HORS LIGNE',NOT_VERIFIED:'NON VÉRIFIÉ — SIMULATION'};return labels[state]||state||'INDISPONIBLE';}
 function badge(text,state){let cls=state==='HEALTHY'||state===true?'ok':state==='DEGRADED'||state==='NOT_VERIFIED'?'warn':'err';return `<span class="badge ${cls}">${esc(text)}</span>`;}
@@ -400,7 +609,7 @@ function toggleNetworkView(){
  networkView=networkView==='real'?'simulated':'real';
  renderNetworkSelection();
 }
-async function maj(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json()||{};latestData=d;syncNetworkView(d.mode);prefillNfcScan(d);renderGauges(d);renderWallboxPhotos(d);renderHealth(d);renderNetworkSelection();const mode=document.getElementById('mode');const unavailable=document.getElementById('control_unavailable');const details=document.getElementById('control_details');if(d.intro_l1===undefined){mode.style.display='inline-block';mode.textContent='INDISPONIBLE';mode.className='badge mode-badge err';unavailable.style.display='block';details.style.display='none';renderLogs(d);return;}const modeLabel=d.mode==='MODE SIMULATION'?'SIMULATION':d.mode||'ACTIF';mode.style.display='inline-block';mode.textContent=modeLabel;mode.className='badge mode-badge '+(modeLabel==='SIMULATION'?'warn':'ok');unavailable.style.display='none';details.style.display='block';document.getElementById('reason').textContent=d.reason||'';document.getElementById('ramp').textContent=rampText(d);const cycle=document.getElementById('cycle');if(cycle&&d.cycle_duration_s!==undefined&&d.cycle_duration_s!==null){cycle.textContent=`Cycle : ${d.cycle_duration_s.toFixed(2)} s / ${(d.cycle_budget_s||2).toFixed(2)} s · version ${d.version||'--'}`;cycle.className=d.cycle_late?'note err':'note';}renderLogs(d);}catch(e){}}
+async function maj(){try{const r=await fetch('/api/data',{cache:'no-store'});const d=await r.json()||{};latestData=d;syncNetworkView(d.mode);syncEnergyView(d.mode);prefillNfcScan(d);renderGauges(d);renderWallboxPhotos(d);renderHealth(d);renderNetworkSelection();renderEnergyFlow(d);const mode=document.getElementById('mode');const unavailable=document.getElementById('control_unavailable');const details=document.getElementById('control_details');if(d.intro_l1===undefined){mode.style.display='inline-block';mode.textContent='INDISPONIBLE';mode.className='badge mode-badge err';unavailable.style.display='block';details.style.display='none';renderLogs(d);return;}const modeLabel=d.mode==='MODE SIMULATION'?'SIMULATION':d.mode||'ACTIF';mode.style.display='inline-block';mode.textContent=modeLabel;mode.className='badge mode-badge '+(modeLabel==='SIMULATION'?'warn':'ok');unavailable.style.display='none';details.style.display='block';document.getElementById('reason').textContent=d.reason||'';document.getElementById('ramp').textContent=rampText(d);const cycle=document.getElementById('cycle');if(cycle&&d.cycle_duration_s!==undefined&&d.cycle_duration_s!==null){cycle.textContent=`Cycle : ${d.cycle_duration_s.toFixed(2)} s / ${(d.cycle_budget_s||2).toFixed(2)} s · version ${d.version||'--'}`;cycle.className=d.cycle_late?'note err':'note';}renderLogs(d);}catch(e){}}
 function renderHealth(d){
  d=d||{};
  const simulation=d.mode==='SIMULATION'||d.mode==='MODE SIMULATION';
@@ -471,24 +680,17 @@ function _sparkTimeTicks(now){
 function _sparkValueText(value,unit){
  return `${Number(value).toFixed(1).replace('.',',')} ${unit||''}`.trim();
 }
-function _drawSparkline(canvasId,data,color,unit,options){
- const canvas=document.getElementById(canvasId);
- if(!canvas)return;
+function _drawSparkline(containerId,data,color,unit,options){
+ const container=document.getElementById(containerId);
+ if(!container)return;
  options=options||{};
- const previousWidth=canvas.dataset?Number(canvas.dataset.cssWidth)||canvas.width:canvas.width;
- const previousHeight=canvas.dataset?Number(canvas.dataset.cssHeight)||canvas.height:canvas.height;
- const displayWidth=Math.max(160,Math.round(canvas.clientWidth||previousWidth||600));
- const displayHeight=Math.max(36,Math.round(canvas.clientHeight||previousHeight||48));
- const dpr=Math.max(1,Number(globalThis.devicePixelRatio)||1);
- canvas.width=Math.round(displayWidth*dpr);
- canvas.height=Math.round(displayHeight*dpr);
- if(canvas.dataset){canvas.dataset.cssWidth=displayWidth;canvas.dataset.cssHeight=displayHeight;}
- const ctx=canvas.getContext('2d');
- if(ctx.setTransform)ctx.setTransform(dpr,0,0,dpr,0,0);
- const w=displayWidth,h=displayHeight;
- ctx.clearRect(0,0,w,h);
+ const previousWidth=container.dataset?Number(container.dataset.cssWidth)||600:600;
+ const previousHeight=container.dataset?Number(container.dataset.cssHeight)||48:48;
+ const w=Math.max(160,Math.round(container.clientWidth||previousWidth));
+ const h=Math.max(36,Math.round(container.clientHeight||previousHeight));
+ if(container.dataset){container.dataset.cssWidth=w;container.dataset.cssHeight=h;}
  const bounds=_scaleBounds(data,unit);
- if(!bounds)return;
+ if(!bounds){container.innerHTML='';return;}
  const minimum=bounds.minimum;
  const maximum=bounds.maximum;
  const step=bounds.step;
@@ -503,83 +705,42 @@ function _drawSparkline(canvasId,data,color,unit,options){
  const chartWidth=Math.max(20,w-axisWidth-right);
  const chartHeight=h-top-bottom;
  const y=value=>top+(maximum-value)/(maximum-minimum)*chartHeight;
- ctx.font='10px monospace';
- ctx.textAlign='left';
- ctx.textBaseline='middle';
+ const parts=[];
+ const text=(x,yValue,value,anchor='start',size=10,weight='400',fill='#94a3b8',baseline='middle')=>{
+  parts.push(`<text x="${x.toFixed(2)}" y="${yValue.toFixed(2)}" text-anchor="${anchor}" dominant-baseline="${baseline}" fill="${fill}" font-family="monospace" font-size="${size}" font-weight="${weight}">${esc(value)}</text>`);
+ };
  const tickCount=Math.round((maximum-minimum)/step);
  for(let index=0;index<=tickCount;index++){
   const tick=minimum+index*step;
   const py=y(tick);
-  ctx.beginPath();
-  ctx.strokeStyle='#334155';
-  ctx.lineWidth=1;
-  ctx.moveTo(axisWidth,py);
-  ctx.lineTo(axisWidth+chartWidth,py);
-  ctx.stroke();
-  ctx.fillStyle='#94a3b8';
+  parts.push(`<line x1="${axisWidth}" y1="${py.toFixed(2)}" x2="${axisWidth+chartWidth}" y2="${py.toFixed(2)}" stroke="#334155" stroke-width="1"/>`);
   const digits=step<1?1:0;
-  ctx.fillText(`${tick.toFixed(digits)}${unit||''}`,2,py);
+  text(2,py,`${tick.toFixed(digits)}${unit||''}`);
  }
- ctx.save();
- ctx.setLineDash([3,4]);
- ctx.strokeStyle='#334155';
- ctx.lineWidth=1;
  timeTicks.forEach(tick=>{
   const x=axisWidth+(tick-cutoff)/(now-cutoff)*chartWidth;
-  ctx.beginPath();
-  ctx.moveTo(x,top);
-  ctx.lineTo(x,h-bottom);
-  ctx.stroke();
+  parts.push(`<line x1="${x.toFixed(2)}" y1="${top}" x2="${x.toFixed(2)}" y2="${h-bottom}" stroke="#334155" stroke-width="1" stroke-dasharray="3 4"/>`);
  });
- ctx.restore();
- ctx.beginPath();
- ctx.strokeStyle='#475569';
- ctx.lineWidth=1;
- ctx.moveTo(axisWidth,top);
- ctx.lineTo(axisWidth,h-bottom);
- ctx.stroke();
+ parts.push(`<line x1="${axisWidth}" y1="${top}" x2="${axisWidth}" y2="${h-bottom}" stroke="#475569" stroke-width="1"/>`);
  const visible=(data||[]).filter(item=>item&&Number.isFinite(Number(item.t))&&Number(item.t)>=cutoff&&Number.isFinite(Number(item.v)));
- ctx.beginPath();
- ctx.strokeStyle=color;
- ctx.lineWidth=2;
- let started=false;
+ const points=visible.map(item=>({x:axisWidth+(Number(item.t)-cutoff)/(now-cutoff)*chartWidth,py:y(Number(item.v)),value:Number(item.v),t:Number(item.t)}));
  let latest=null;
- visible.forEach(item=>{
-  const x=axisWidth+(Number(item.t)-cutoff)/(now-cutoff)*chartWidth;
-  const py=y(Number(item.v));
-  if(!started){ctx.moveTo(x,py);started=true;}else ctx.lineTo(x,py);
-  if(!latest||Number(item.t)>=latest.t)latest={t:Number(item.t),x,py,value:Number(item.v)};
- });
- ctx.stroke();
+ points.forEach(point=>{if(!latest||point.t>=latest.t)latest=point;});
+ if(points.length){
+  const path=points.map((point,index)=>`${index?'L':'M'}${point.x.toFixed(2)} ${point.py.toFixed(2)}`).join(' ');
+  parts.push(`<path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`);
+ }
  if(latest){
-  ctx.save();
-  ctx.shadowColor=color;
-  ctx.shadowBlur=7;
-  ctx.fillStyle='rgba(255,255,255,.22)';
-  ctx.beginPath();
-  ctx.arc(latest.x,latest.py,5,0,Math.PI*2);
-  ctx.fill();
-  ctx.restore();
-  ctx.fillStyle='#ffffff';
-  ctx.beginPath();
-  ctx.arc(latest.x,latest.py,2.4,0,Math.PI*2);
-  ctx.fill();
-  const text=_sparkValueText(latest.value,unit);
-  ctx.font='bold 10px monospace';
-  const textWidth=ctx.measureText(text).width;
-  const labelX=Math.min(latest.x+6,w-textWidth-3);
+  parts.push(`<circle cx="${latest.x.toFixed(2)}" cy="${latest.py.toFixed(2)}" r="5" fill="rgba(255,255,255,.22)"/>`);
+  parts.push(`<circle cx="${latest.x.toFixed(2)}" cy="${latest.py.toFixed(2)}" r="2.4" fill="#ffffff"/>`);
+  const valueText=_sparkValueText(latest.value,unit);
+  const textWidth=valueText.length*6;
+  const labelX=Math.max(2,Math.min(latest.x+6,w-textWidth-3));
   const labelY=Math.max(top+9,Math.min(h-bottom-9,latest.py));
-  ctx.fillStyle='rgba(15,23,42,.88)';
-  ctx.fillRect(labelX-3,labelY-9,textWidth+6,18);
-  ctx.fillStyle='#f8fafc';
-  ctx.textAlign='left';
-  ctx.textBaseline='middle';
-  ctx.fillText(text,labelX,labelY);
+  parts.push(`<rect x="${(labelX-3).toFixed(2)}" y="${(labelY-9).toFixed(2)}" width="${textWidth+6}" height="18" rx="2" fill="rgba(15,23,42,.88)"/>`);
+  text(labelX,labelY,valueText,'start',10,'700','#f8fafc');
  }
  if(showTimeAxis){
-  ctx.font='9px monospace';
-  ctx.fillStyle='#94a3b8';
-  ctx.textBaseline='alphabetic';
   const lastIndex=timeTicks.length-1;
   const indexes=chartWidth<220?[0,lastIndex]:timeTicks.map((_,index)=>index);
   indexes.forEach(index=>{
@@ -588,10 +749,11 @@ function _drawSparkline(canvasId,data,color,unit,options){
    const label=`${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`;
    const x=axisWidth+(tick-cutoff)/(now-cutoff)*chartWidth;
    const labelX=index===0?axisWidth:index===lastIndex?axisWidth+chartWidth:x;
-   ctx.textAlign=index===0?'left':index===lastIndex?'right':'center';
-   ctx.fillText(label,labelX,h-2);
+   const anchor=index===0?'start':index===lastIndex?'end':'middle';
+   text(labelX,h-2,label,anchor,9,'400','#94a3b8','alphabetic');
   });
  }
+ container.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Graphique des cinq dernières minutes">${parts.join('')}</svg>`;
 }
 function _redrawSysSparklines(){
  const now=Date.now();
@@ -604,13 +766,14 @@ function _redrawSysSparklines(){
 }
 function metricRow(label,value,color,sparkId,labelClass,rowClass){
  const style=color?' style="color:'+color+'"':'';
- const spark=sparkId?`<canvas id="${sparkId}" class="sparkline" width="600" height="48"></canvas>`:'';
- const rowClassAttr=rowClass?` class="${rowClass}"`:'';
- return `<tr${rowClassAttr}><td class="metric-label${labelClass?' '+labelClass:''}">${esc(label)}</td><td class="metric-value"${style}>${esc(value)}</td><td class="metric-chart">${spark}</td></tr>`;
+ const spark=sparkId?`<div id="${sparkId}" class="sparkline"></div>`:'';
+ const rowClassAttr=rowClass?` ${rowClass}`:'';
+ return `<div class="metric-row${rowClassAttr}"><div class="metric-label${labelClass?' '+labelClass:''}">${esc(label)}</div><div class="metric-value"${style}>${esc(value)}</div><div class="metric-chart">${spark}</div></div>`;
 }
-function resourceRow(id,label,value,color){
+function resourceRow(id,label,value,color,separator){
  const style=color?' style="color:'+color+'"':'';
- return `<tr class="resource-metric-row"><td class="metric-label resource-metric-label">${esc(label)}</td><td class="metric-value"${style}>${esc(value)}</td><td class="metric-chart"><div id="${esc(id)}" class="resource-gauge"></div></td></tr>`;
+ const rowClass=separator?' metric-separator':'';
+ return `<div class="metric-row resource-metric-row${rowClass}"><div class="metric-label resource-metric-label">${esc(label)}</div><div class="metric-value"${style}>${esc(value)}</div><div class="metric-chart"><div id="${esc(id)}" class="resource-gauge"></div></div></div>`;
 }
 function cpuColor(value){const number=Number(value);if(!Number.isFinite(number))return '';return number>=80?'#f87171':number>=50?'#fbbf24':'#4ade80';}
 async function majSysTemp(){
@@ -618,7 +781,7 @@ async function majSysTemp(){
  if(!table)return;
  try{
   const r=await fetch('/api/sys',{cache:'no-store'});
-  if(!r.ok){table.innerHTML=`<tr><td colspan="3" class="note">HTTP ${r.status}</td></tr>`;return;}
+  if(!r.ok){table.innerHTML=`<div class="metric-row"><div class="note">HTTP ${r.status}</div></div>`;return;}
   const d=await r.json();
   const rows=[];
   const temps=Array.isArray(d.temps)?d.temps:[];
@@ -638,12 +801,12 @@ async function majSysTemp(){
   rows.push(resourceRow('r2s_ram','% RAM utilisée',ramValid?formatPercent(ramPercent):'—',ramValid?cpuColor(ramPercent):''));
   const emmcPercent=d.emmc&&d.emmc.percent!==null&&d.emmc.percent!==undefined?Number(d.emmc.percent):null;
   const emmcValid=emmcPercent!==null&&Number.isFinite(emmcPercent);
-  rows.push(resourceRow('r2s_emmc','% eMMC utilisé',emmcValid?formatPercent(emmcPercent):'—',emmcValid?cpuColor(emmcPercent):''));
-  table.innerHTML=rows.length?rows.join(''):'<tr><td colspan="3" class="note">Aucune sonde exposée</td></tr>';
+  rows.push(resourceRow('r2s_emmc','% eMMC utilisé',emmcValid?formatPercent(emmcPercent):'—',emmcValid?cpuColor(emmcPercent):'',true));
+  table.innerHTML=rows.length?rows.join(''):'<div class="metric-row"><div class="note">Aucune sonde exposée</div></div>';
   setTimeout(_redrawSysSparklines,0);
   renderResourceGauge('r2s_ram',d.ram,'RAM — occupée');
   renderResourceGauge('r2s_emmc',d.emmc,'eMMC — utilisé');
- }catch(e){table.innerHTML=`<tr><td colspan="3" class="note err">Erreur lecture : ${esc(e.message)}</td></tr>`;}
+ }catch(e){table.innerHTML=`<div class="metric-row"><div class="note err">Erreur lecture : ${esc(e.message)}</div></div>`;}
 }
 function wallboxPowerValue(w, simulated){
  if(!w)return null;
@@ -881,7 +1044,7 @@ const wallboxSvg=item=>{
 }
 window.addEventListener('resize',()=>{if(latestData)renderNetworkSelection();_redrawSysSparklines();});
 document.getElementById('logs_output').addEventListener('scroll',function(){logsFollow=this.scrollHeight-this.scrollTop-this.clientHeight<24;});
-renderGauges({});renderWallboxPhotos({});renderHealth({});renderTagsManage();renderTagsHistory();updateTagSaveState();setInterval(maj,1000);setInterval(()=>{if(latestData){renderWallboxPhotos(latestData);renderNetworkSelection();}},100);setInterval(majSysTemp,5000);setInterval(()=>{if(simulationToken&&document.getElementById('simulation').classList.contains('active'))refreshSimulationStatus();},5000);maj();majSysTemp();chargerTags();
+renderGauges({});renderWallboxPhotos({});renderHealth({});renderEnergyFlow({});renderTagsManage();renderTagsHistory();updateTagSaveState();setInterval(maj,1000);setInterval(()=>{if(latestData){renderWallboxPhotos(latestData);renderNetworkSelection();}},100);setInterval(majSysTemp,5000);setInterval(()=>{if(simulationToken&&document.getElementById('simulation').classList.contains('active'))refreshSimulationStatus();},5000);maj();majSysTemp();chargerTags();
 </script></body></html>"""
 
 HISTORY_TAB = "<button class=\"tab\" onclick=\"showTab('history',this)\">Courbes</button>"

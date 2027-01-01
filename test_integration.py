@@ -704,6 +704,68 @@ class IntegrationTests(unittest.TestCase):
         allocation = c.allocate(states, measurements, now=11.0)
         self.assertTrue(allocation.setpoints["B"].off)
 
+    def energy_states(self, currents_a=(1.0, 1.0, 1.0), currents_b=(1.0, 0.0, 0.0), voltage_source="controller"):
+        states = {
+            "A": c.WallboxState("A", car_state=2, currents=list(currents_a), current_valid=True),
+            "B": c.WallboxState("B", car_state=2, currents=list(currents_b), current_valid=True),
+        }
+        for state in states.values():
+            state.voltages = [230.0, 230.0, 230.0]
+            state.voltage_valid = True
+            state.voltage_source = voltage_source
+        return states
+
+    def energy_measurements(self, intro=(10.0, 10.0, 10.0), appt_a=(4.0, 4.0, 4.0), appt_b=(3.0, 3.0, 3.0)):
+        return c.Measurements(list(intro), list(appt_a), list(appt_b), True, True)
+
+    def test_energy_data_snapshot_transmits_raw_measurements(self):
+        states = self.energy_states()
+        payload = app.energy_data_snapshot(states, self.energy_measurements(), True, True)
+        self.assertFalse(payload["simulated"])
+        self.assertEqual(payload["intro"], [10.0, 10.0, 10.0])
+        self.assertEqual(payload["appt_a"], [4.0, 4.0, 4.0])
+        self.assertEqual(payload["appt_b"], [3.0, 3.0, 3.0])
+        self.assertEqual(payload["wallboxes"][0]["currents"], [1.0, 1.0, 1.0])
+        self.assertEqual(payload["wallboxes"][0]["voltages"], [230.0, 230.0, 230.0])
+        self.assertEqual(payload["wallboxes"][0]["voltage_source"], "controller")
+        for wallbox in payload["wallboxes"]:
+            self.assertNotIn("power_kw", wallbox)
+        self.assertNotIn("energy_flow", payload)
+
+    def test_energy_data_transmits_availability_flags(self):
+        measurements = self.energy_measurements()
+        measurements.intro_valid = False
+        measurements.ctrl_valid = False
+        payload = app.energy_data_snapshot(self.energy_states(), measurements, False, False)
+        self.assertFalse(payload["intro_ok"])
+        self.assertFalse(payload["ctrl_ok"])
+        self.assertFalse(payload["intro_valid"])
+        self.assertFalse(payload["ctrl_valid"])
+
+    def test_dashboard_publishes_real_and_simulated_energy_raw_data(self):
+        states = self.energy_states()
+        measurements = self.energy_measurements()
+        allocation = c.allocate(states, measurements, now=10.0)
+        real = app.dashboard_state(states, measurements, allocation, True, True, 10.0, "ACTIF")
+        self.assertEqual(real["energy_data"]["real"]["intro"], [10.0, 10.0, 10.0])
+        self.assertIsNone(real["energy_data"]["simulated"])
+        self.assertNotIn("energy_flow", real)
+
+        simulated_states = self.energy_states(voltage_source=None)
+        for state in simulated_states.values():
+            state.simulated = True
+            state.voltage_valid = False
+        real_raw = app.energy_data_snapshot(states, measurements, True, True)
+        simulated_allocation = c.allocate(simulated_states, measurements, now=10.0)
+        simulated = app.dashboard_state(
+            simulated_states, measurements, simulated_allocation, True, True, 10.0, "SIMULATION",
+            real_energy_data=real_raw,
+        )
+        self.assertIs(simulated["energy_data"]["real"], real_raw)
+        self.assertTrue(simulated["energy_data"]["simulated"]["simulated"])
+        self.assertFalse(simulated["energy_data"]["simulated"]["wallboxes"][0]["voltage_valid"])
+        self.assertNotIn("power_kw", simulated["energy_data"]["simulated"]["wallboxes"][0])
+
     def test_dashboard_and_trace_expose_version_and_cycle_metrics(self):
         states = {"A": c.WallboxState("A", car_state=1), "B": c.WallboxState("B", car_state=1)}
         for state in states.values():
@@ -769,13 +831,20 @@ class IntegrationTests(unittest.TestCase):
         self.assertFalse(snapshot["simulated"])
         self.assertEqual(snapshot["wallboxes"][0]["car_state"], 2)
         self.assertEqual(snapshot["wallboxes"][0]["currents"], [6.0, 0.0, 0.0])
+        energy = sampler.energy_snapshot()
+        self.assertIsNotNone(energy)
+        self.assertFalse(energy["simulated"])
+        self.assertEqual(energy["wallboxes"][0]["currents"], [6.0, 0.0, 0.0])
+        self.assertNotIn("power_kw", energy["wallboxes"][0])
         marker.assert_not_called()
         for client in clients.values():
             self.assertEqual(client.writes, [])
         sampler._snapshot = None
+        sampler._energy_snapshot = None
         sampler._generation = 2
         sampler._poll(clients, stop_event, 1)
         self.assertIsNone(sampler.snapshot())
+        self.assertIsNone(sampler.energy_snapshot())
 
     def test_dashboard_keeps_real_and_simulated_network_snapshots(self):
         states = {

@@ -1034,6 +1034,7 @@ class RealNetworkSampler:
         self._stop_event = None
         self._thread = None
         self._snapshot = None
+        self._energy_snapshot = None
 
     def start(self):
         with self._lock:
@@ -1041,6 +1042,7 @@ class RealNetworkSampler:
                 return
             self._generation += 1
             self._snapshot = None
+            self._energy_snapshot = None
             generation = self._generation
             stop_event = threading.Event()
             self._stop_event = stop_event
@@ -1060,12 +1062,17 @@ class RealNetworkSampler:
             self._stop_event = None
             self._thread = None
             self._snapshot = None
+            self._energy_snapshot = None
         if stop_event is not None:
             stop_event.set()
 
     def snapshot(self):
         with self._lock:
             return copy.deepcopy(self._snapshot)
+
+    def energy_snapshot(self):
+        with self._lock:
+            return copy.deepcopy(self._energy_snapshot)
 
     def _run(self, stop_event, generation):
         clients = None
@@ -1093,8 +1100,15 @@ class RealNetworkSampler:
         if stop_event.is_set():
             return
         now = time.monotonic()
-        _, intro_ok = read_inverter(clients["se"], self.health_se, now, quiet=True)
-        _, _, ctrl_ok = read_controller(clients["ctrl"], self.health_ctrl, now, quiet=True)
+        intro, intro_ok = read_inverter(clients["se"], self.health_se, now, quiet=True)
+        appt_a, appt_b, ctrl_ok = read_controller(clients["ctrl"], self.health_ctrl, now, quiet=True)
+        measurements = Measurements(
+            intro=intro,
+            appt_a=appt_a,
+            appt_b=appt_b,
+            intro_valid=intro_ok,
+            ctrl_valid=ctrl_ok,
+        )
         for name in ("A", "B"):
             if stop_event.is_set():
                 return
@@ -1107,6 +1121,9 @@ class RealNetworkSampler:
                 quiet=True,
             )
         update_voltage_sources(self.states, clients["ctrl"], clients, ctrl_ok)
+        energy_data = energy_data_snapshot(
+            self.states, measurements, intro_ok, ctrl_ok, simulated=False,
+        )
         snapshot = network_snapshot(
             self.states,
             now,
@@ -1119,6 +1136,7 @@ class RealNetworkSampler:
         with self._lock:
             if generation == self._generation and not stop_event.is_set():
                 self._snapshot = snapshot
+                self._energy_snapshot = energy_data
 
 
 def network_snapshot(states, now, mode_label, health_se=None, health_ctrl=None,
@@ -1148,8 +1166,41 @@ def network_snapshot(states, now, mode_label, health_se=None, health_ctrl=None,
     }
 
 
-def dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mode_label, health_se=None, health_ctrl=None, cycle_duration=None, real_network=None, simulated_network=None):
+def energy_wallbox_data(state):
+    return {
+        "name": state.name,
+        "currents": list(state.currents),
+        "current_valid": bool(state.current_valid),
+        "car_present": bool(state.car_present),
+        "voltages": list(state.voltages),
+        "voltage_valid": bool(state.voltage_valid),
+        "voltage_source": state.voltage_source,
+    }
+
+
+def energy_data_snapshot(states, measurements, intro_ok, ctrl_ok, simulated=False):
+    return {
+        "simulated": bool(simulated),
+        "intro": list(measurements.intro),
+        "appt_a": list(measurements.appt_a),
+        "appt_b": list(measurements.appt_b),
+        "intro_ok": bool(intro_ok),
+        "ctrl_ok": bool(ctrl_ok),
+        "intro_valid": bool(measurements.intro_valid),
+        "ctrl_valid": bool(measurements.ctrl_valid),
+        "wallboxes": [energy_wallbox_data(states[name]) for name in ("A", "B")],
+    }
+
+
+def dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mode_label, health_se=None, health_ctrl=None, cycle_duration=None, real_network=None, simulated_network=None, real_energy_data=None):
     simulation = mode_label in ("SIMULATION", "MODE SIMULATION")
+    if not simulation:
+        real_energy_data = energy_data_snapshot(
+            states, measurements, intro_ok, ctrl_ok, simulated=False,
+        )
+    simulated_energy_data = energy_data_snapshot(
+        states, measurements, intro_ok, ctrl_ok, simulated=True,
+    ) if simulation else None
     wallboxes = [states[name].as_dict(now) for name in ("A", "B")]
     if simulation:
         for wallbox in wallboxes:
@@ -1178,6 +1229,10 @@ def dashboard_state(states, measurements, allocation, intro_ok, ctrl_ok, now, mo
         "ok_a": None if simulation else bool(states["A"].current_valid and states["A"].health.state(now) != OFFLINE),
         "ok_b": None if simulation else bool(states["B"].current_valid and states["B"].health.state(now) != OFFLINE),
         "wallboxes": wallboxes,
+        "energy_data": {
+            "real": real_energy_data,
+            "simulated": simulated_energy_data,
+        },
         "health_se": SIMULATION_HEALTH if simulation else (health_se.state(now) if health_se else ("HEALTHY" if intro_ok else "DEGRADED")),
         "health_ctrl": SIMULATION_HEALTH if simulation else (health_ctrl.state(now) if health_ctrl else ("HEALTHY" if ctrl_ok else "DEGRADED")),
         "health_se_detail": simulation_health_detail() if simulation else (health_se.as_dict(now) if health_se else None),
@@ -1522,6 +1577,7 @@ def main():
             cycle_duration = time.monotonic() - now
             try:
                 real_network = real_sampler.snapshot() if simulation_active else None
+                real_energy_data = real_sampler.energy_snapshot() if simulation_active else None
                 simulated_network = None
                 if simulation_active:
                     simulated_network = network_snapshot(
@@ -1532,6 +1588,7 @@ def main():
                     states, measurements, allocation, intro_ok, ctrl_ok,
                     state_now, mode_label, health_se, health_ctrl, cycle_duration,
                     real_network=real_network, simulated_network=simulated_network,
+                    real_energy_data=real_energy_data,
                 )
                 atomic_json(STATE_FILE, published)
             except Exception as exc:

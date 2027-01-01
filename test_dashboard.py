@@ -165,7 +165,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("% eMMC utilisé", text)
         self.assertIn("resource-metric-label", text)
         self.assertIn("resource-metric-row", text)
-        self.assertIn(".metric-table .resource-metric-row td{border-bottom:0}", text)
+        self.assertIn(".metric-row.metric-separator", text)
         self.assertNotIn("resource-title", text)
         self.assertIn("WAN", text)
         self.assertIn("LAN", text)
@@ -394,7 +394,7 @@ class DashboardTests(unittest.TestCase):
         for fragment in (
             "function _sparkValueText",
             "showTimeAxis:key==='cpu'",
-            "ctx.arc(latest.x,latest.py,2.4",
+            "latest.x.toFixed(2)",
             "network-legend",
             "/api/goe-core.png",
             "cpuColor(ramPercent)",
@@ -438,9 +438,12 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(status, 200)
         text = body.decode("utf-8")
         for fragment in (
-            "devicePixelRatio",
-            "bold 10px monospace",
-            "text-align:right;font-variant-numeric:tabular-nums",
+            "viewBox=\"0 0 ${w} ${h}\"",
+            "font-weight=\"700\"",
+            "grid-template-columns:130px 130px",
+            "metric-separator",
+            "border-top:1px solid #475569",
+            'class="sparkline"></div>',
             "border:1px solid #64748b",
             "data-photo-automode=\"NORMAL\"",
             "data-photo-automode=\"AUTOCONSOMMATION\"",
@@ -458,6 +461,35 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(status, 200)
         with open(os.path.join(os.path.dirname(__file__), "Deploy-Delestage.ps1"), encoding="utf-8") as handle:
             self.assertIn('"tucson.webp"', handle.read())
+
+    def test_energy_flow_ui_uses_browser_raw_data(self):
+        status, _, body = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        text = body.decode("utf-8")
+        for fragment in (
+            "showTab('energy',this)",
+            "Flux d'énergie",
+            'id="energy_view_toggle"',
+            ">Mode réel</span>",
+            ">Mode simulé</span>",
+            "function calculateEnergyFlow(raw)",
+            "d.energy_data",
+            "energyData.real",
+            "energyData.simulated",
+            "function toggleEnergyView()",
+            "syncEnergyView(d.mode)",
+            "view:energyView",
+            "raw:raw||null",
+            "energy-flow-path",
+            "animateMotion",
+            "data-direction",
+            "voltages=[230,230,230]",
+            "raw.intro_ok",
+            "raw.ctrl_ok",
+        ):
+            self.assertIn(fragment, text)
+        self.assertNotIn("d.energy_flow", text)
+        self.assertNotIn("energy_flow_snapshot", text)
 
 
 if __name__ == "__main__":
