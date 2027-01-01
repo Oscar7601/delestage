@@ -26,6 +26,7 @@ IMAGE_FILES = {
     "goe_controller": ("goe_controller.webp", "image/webp"),
     "switch_delta": ("switch_delta.png", "image/png"),
     "tesla_model3": ("tesla_model3.png", "image/png"),
+    "tucson": ("tucson.webp", "image/webp"),
 }
 TAGS_FILE = os.environ.get("DELESTAGE_TAGS", "/opt/delestage/tags.json")
 TAG_STORE = TagStore(TAGS_FILE)
@@ -142,8 +143,8 @@ HTML = r"""<!DOCTYPE html>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230f172a'/%3E%3Cpath d='M36 4 12 36h16l-4 24 28-34H36z' fill='%23fbbf24'/%3E%3C/svg%3E">
 <title>Délestage Bonvillars</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}h1{font-size:20px}.mode-badge{font-size:20px;line-height:1.2;padding:2px 10px;vertical-align:middle}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tabs{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}.tab,button,.btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 11px;cursor:pointer;text-decoration:none}.tab.active{border-color:#38bdf8;color:#38bdf8}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start}.card{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:13px}.card h2,.card h3{font-size:14px;color:#94a3b8;margin:0 0 9px}.badge{display:inline-block;border:1px solid #475569;border-radius:12px;padding:3px 8px;font-size:12px}.ok{color:#4ade80;border-color:#166534}.warn{color:#fbbf24;border-color:#92400e}.err{color:#f87171;border-color:#991b1b}.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font:12px monospace;line-height:1.2;height:14.4em;min-height:14.4em;overflow-y:auto;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px;border-bottom:1px solid #334155;vertical-align:top}input,select{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:5px;padding:7px;margin:3px 0;max-width:100%}label{display:block;font-size:12px;color:#94a3b8;margin-top:7px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.note{font-size:12px;color:#94a3b8;line-height:1.5}#ramp{white-space:pre-line}pre{white-space:pre-wrap}.danger{color:#f87171}details{margin-top:6px}summary{cursor:pointer;color:#94a3b8}.goe-photo-card{text-align:left;display:flex;gap:12px;align-items:flex-start;min-height:430px}.goe-info{flex:1 1 auto;min-width:0}.goe-photo{position:relative;flex:0 0 clamp(170px,16vw,240px);width:100%;max-width:240px;aspect-ratio:800/1280;margin:0 0 0 auto}.goe-photo img{display:block;width:100%;height:100%}.goe-led{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);background:#2b303a;box-shadow:0 0 3px #0008}.goe-power{position:absolute;right:26%;top:67.8537%;transform:translateY(-50%);color:#fff;font-family:monospace;font-size:clamp(12px,1.2vw,20px);font-weight:700;pointer-events:none;text-align:right;white-space:nowrap;text-shadow:0 1px 2px #000}.photo-details{text-align:left;font-size:13px;line-height:1.55;color:#e2e8f0;margin:0}.wallbox-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:6px 0;font:11px monospace}.wallbox-table td{padding:3px 4px;text-align:center;border-bottom:1px solid #334155}.wallbox-table td:first-child{width:38%;text-align:left}.wallbox-table .wallbox-table-empty{background:transparent;border:0}.wallbox-table .wallbox-table-heading{color:#94a3b8;font-weight:700}.photo-details span[data-photo-status]{font-size:12px;font-weight:700}.photo-legend{font-size:11px;margin-top:8px}.gauge-card{min-width:0;padding:10px}.gauge-legend{margin-bottom:8px}.gauges{display:grid;gap:4px;width:100%}.gauge-row{display:flex;gap:6px;align-items:flex-start;width:100%}.gauge-label{flex:0 0 30px;font-size:12px;color:#94a3b8;padding-top:3px}.gauge-main{flex:1 1 auto;min-width:0}.gauge-track{position:relative;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px}.gauge-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#38bdf8;border-radius:3px 0 0 3px;transition:width .25s}.gauge-fill.warn{background:#fbbf24}.gauge-fill.err{background:#f87171}.gauge-target,.gauge-limit{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fbbf24}.gauge-limit{background:#f87171}.gauge-ticks{position:relative;height:12px;margin-top:1px;font-size:9px;color:#94a3b8}.gauge-tick{position:absolute;transform:translateX(-50%);white-space:nowrap}.gauge-tick:first-child{transform:none}.gauge-tick:last-child{transform:translateX(-100%)}.gauge-value{flex:0 0 64px;text-align:left;font:12px monospace;color:#e2e8f0;white-space:nowrap;padding-top:2px}.logs-card{margin-top:12px}.overview-grid{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}.overview-grid .gauge-card{display:flex;flex-direction:column}.overview-grid .gauge-card .gauge-value{flex:0 0 auto;min-width:52px;text-align:right}.overview-grid .gauge-card .intro-note,.overview-grid .gauge-card .phase-note{margin-top:auto;padding-top:8px}.secondary-grid{grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:stretch;margin-top:16px}.wallbox-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}.secondary-grid .logs-card{margin-top:0;min-height:430px;display:flex;flex-direction:column;align-self:stretch;overflow:auto}.secondary-grid .logs-card .actions{margin-bottom:8px}.secondary-grid .logs-card .logs{flex:1 1 auto;height:14.4em;min-height:14.4em;resize:vertical;overflow-y:auto;overflow-x:hidden}.tags-grid{grid-template-columns:minmax(280px,1fr) minmax(0,2fr);align-items:start}.tags-grid .card{min-width:0}.tags-grid table{table-layout:fixed}.tags-grid td{overflow-wrap:anywhere}.tag-delete{display:inline;margin-left:5px;padding:2px 5px;font-size:11px}button:disabled{cursor:not-allowed;opacity:.45;background:#0f172a;color:#64748b}.history-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}.history-controls label{margin-top:0}@media(max-width:1200px){.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.secondary-grid{grid-template-columns:1fr}.secondary-grid .logs-card{min-height:300px}.goe-photo-card{min-height:360px}}@media(max-width:800px){.overview-grid,.wallbox-pair,.tags-grid{grid-template-columns:1fr}.goe-photo-card{min-height:0;flex-wrap:wrap}.goe-photo{flex-basis:170px;margin:0 auto}.tags-grid{grid-template-columns:1fr}}
-.resource-row td{padding-top:0;border-bottom:0}.metric-table .resource-metric-row td{border-bottom:0}.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:4px}.resource-bar{display:flex;height:10px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:3px 8px;margin-top:3px;font-size:9px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}#health .card{padding:10px}#health .card h3{margin-bottom:6px}.metric-table{width:100%;border-collapse:collapse;table-layout:fixed}.metric-table td{padding:2px 8px;border-bottom:1px solid #334155;vertical-align:middle}.metric-table .metric-label{width:22%;color:#94a3b8}.metric-table .metric-label.resource-metric-label{color:#cbd5e1}.metric-table .metric-value{width:18%;text-align:left;white-space:nowrap;font-weight:600}.metric-table .metric-chart{width:60%;padding-left:12px}.sparkline{display:block;width:100%;height:48px;min-width:0}@media(max-width:600px){.metric-table .metric-label{width:28%}.metric-table .metric-value{width:22%}.metric-table .metric-chart{width:50%}}.network-legend{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:10px;color:#94a3b8}.network-legend span{white-space:nowrap}.network-legend i{display:inline-block;width:16px;height:2px;margin-right:4px;vertical-align:middle}#network_diagram{display:flex;justify-content:center}#network_diagram svg{max-height:calc(100vh - 440px)}@media(max-width:650px){#network_diagram svg{max-height:none}}.cooldown-gauge{height:8px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden;margin:5px 0 8px}.cooldown-fill{height:100%;width:0;background:#fbbf24;transition:width .25s}.network-card-head{display:flex;justify-content:flex-start;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}.network-card-head h3{margin:0}.network-view-controls{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}.network-view-side{font-size:12px;font-weight:600;color:#94a3b8;white-space:nowrap}.network-view-side.active{color:#f8fafc}.network-toggle{position:relative;box-sizing:border-box;flex:0 0 64px;width:64px;height:30px;padding:0;border:2px solid #f8fafc;border-radius:999px;background:linear-gradient(90deg,#22c55e 0 50%,#dc2626 50% 100%);box-shadow:0 0 0 2px #0f172a,0 2px 6px #0008;cursor:pointer}.network-toggle[aria-pressed="true"]{background:linear-gradient(90deg,#dc2626 0 50%,#22c55e 50% 100%)}.network-toggle-thumb{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#f8fafc;box-shadow:0 1px 3px #0008;transition:left .18s ease}.network-toggle[aria-pressed="true"] .network-toggle-thumb{left:37px}
+body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}h1{font-size:20px}.mode-badge{font-size:20px;line-height:1.2;padding:2px 10px;vertical-align:middle}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tabs{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}.tab,button,.btn{background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:7px 11px;cursor:pointer;text-decoration:none}.tab.active{border-color:#38bdf8;color:#38bdf8}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start}.card{background:#1e293b;border:1px solid #334155;border-radius:9px;padding:13px}.card h2,.card h3{font-size:14px;color:#94a3b8;margin:0 0 9px}.badge{display:inline-block;border:1px solid #475569;border-radius:12px;padding:3px 8px;font-size:12px}.ok{color:#4ade80;border-color:#166534}.warn{color:#fbbf24;border-color:#92400e}.err{color:#f87171;border-color:#991b1b}.logs{background:#020617;border:1px solid #334155;border-radius:8px;padding:12px;font:12px monospace;line-height:1.2;height:14.4em;min-height:14.4em;overflow-y:auto;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px;border-bottom:1px solid #334155;vertical-align:top}input,select{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:5px;padding:7px;margin:3px 0;max-width:100%}label{display:block;font-size:12px;color:#94a3b8;margin-top:7px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.note{font-size:12px;color:#94a3b8;line-height:1.5}#ramp{white-space:pre-line}pre{white-space:pre-wrap}.danger{color:#f87171}details{margin-top:6px}summary{cursor:pointer;color:#94a3b8}.goe-photo-card{text-align:left;display:flex;gap:12px;align-items:flex-start;min-height:430px}.goe-info{flex:1 1 auto;min-width:0}.goe-photo{position:relative;flex:0 0 clamp(170px,16vw,240px);width:100%;max-width:240px;aspect-ratio:800/1280;margin:0 0 0 auto}.goe-photo img{display:block;width:100%;height:100%}.goe-led{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);background:#2b303a;box-shadow:0 0 3px #0008}.goe-power{position:absolute;right:26%;top:67.8537%;transform:translateY(-50%);color:#fff;font-family:monospace;font-size:clamp(12px,1.2vw,20px);font-weight:700;pointer-events:none;text-align:right;white-space:nowrap;text-shadow:0 1px 2px #000}.photo-details{text-align:left;font-size:13px;line-height:1.55;color:#e2e8f0;margin:0}.wallbox-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:6px 0;font:11px monospace}.wallbox-table td{padding:3px 4px;text-align:center;border-bottom:1px solid #334155}.wallbox-table td:first-child{width:38%;text-align:left}.wallbox-table .wallbox-table-empty{background:transparent;border:0}.wallbox-table .wallbox-table-heading{color:#94a3b8;font-weight:700}.photo-details span[data-photo-status]{font-size:12px;font-weight:700}.photo-automode{display:inline-block;border:1px solid transparent;border-radius:10px;padding:0 4px;line-height:1.35}.photo-automode.active{border-color:#cbd5e1;color:#f8fafc}.photo-legend{font-size:11px;margin-top:8px}.gauge-card{min-width:0;padding:10px}.gauge-legend{margin-bottom:8px}.gauges{display:grid;gap:4px;width:100%}.gauge-row{display:flex;gap:6px;align-items:flex-start;width:100%}.gauge-label{flex:0 0 30px;font-size:12px;color:#94a3b8;padding-top:3px}.gauge-main{flex:1 1 auto;min-width:0}.gauge-track{position:relative;height:16px;background:#0f172a;border:1px solid #475569;border-radius:4px}.gauge-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:#38bdf8;border-radius:3px 0 0 3px;transition:width .25s}.gauge-fill.warn{background:#fbbf24}.gauge-fill.err{background:#f87171}.gauge-target,.gauge-limit{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fbbf24}.gauge-limit{background:#f87171}.gauge-ticks{position:relative;height:12px;margin-top:1px;font-size:9px;color:#94a3b8}.gauge-tick{position:absolute;transform:translateX(-50%);white-space:nowrap}.gauge-tick:first-child{transform:none}.gauge-tick:last-child{transform:translateX(-100%)}.gauge-value{flex:0 0 64px;text-align:left;font:12px monospace;color:#e2e8f0;white-space:nowrap;padding-top:2px}.logs-card{margin-top:12px}.overview-grid{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}.overview-grid .gauge-card{display:flex;flex-direction:column}.overview-grid .gauge-card .gauge-value{flex:0 0 auto;min-width:52px;text-align:right}.overview-grid .gauge-card .intro-note,.overview-grid .gauge-card .phase-note{margin-top:auto;padding-top:8px}.secondary-grid{grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:stretch;margin-top:16px}.wallbox-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}.secondary-grid .logs-card{margin-top:0;min-height:430px;display:flex;flex-direction:column;align-self:stretch;overflow:auto}.secondary-grid .logs-card .actions{margin-bottom:8px}.secondary-grid .logs-card .logs{flex:1 1 auto;height:14.4em;min-height:14.4em;resize:vertical;overflow-y:auto;overflow-x:hidden}.tags-grid{grid-template-columns:minmax(280px,1fr) minmax(0,2fr);align-items:start}.tags-grid .card{min-width:0}.tags-grid table{table-layout:fixed}.tags-grid td{overflow-wrap:anywhere}.tag-delete{display:inline;margin-left:5px;padding:2px 5px;font-size:11px}button:disabled{cursor:not-allowed;opacity:.45;background:#0f172a;color:#64748b}.history-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}.history-controls label{margin-top:0}@media(max-width:1200px){.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.secondary-grid{grid-template-columns:1fr}.secondary-grid .logs-card{min-height:300px}.goe-photo-card{min-height:360px}}@media(max-width:800px){.overview-grid,.wallbox-pair,.tags-grid{grid-template-columns:1fr}.goe-photo-card{min-height:0;flex-wrap:wrap}.goe-photo{flex-basis:170px;margin:0 auto}.tags-grid{grid-template-columns:1fr}}
+.resource-row td{padding-top:0;border-bottom:0}.metric-table .resource-metric-row td{border-bottom:0}.resource-line{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:13px}.resource-gauge{margin-top:4px}.resource-bar{display:flex;height:10px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden}.resource-segment{display:block;flex:0 0 auto;height:100%;min-width:0}.resource-legend{display:flex;flex-wrap:wrap;gap:3px 8px;margin-top:3px;font-size:9px;color:#94a3b8}.resource-legend span{white-space:nowrap}.resource-swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}#health .card{padding:10px}#health .card h3{margin-bottom:6px}.metric-table{width:100%;border-collapse:collapse;table-layout:fixed}.metric-table td{padding:2px 8px;border-bottom:1px solid #334155;vertical-align:middle}.metric-table .metric-label{width:20%;color:#94a3b8}.metric-table .metric-label.resource-metric-label{color:#cbd5e1}.metric-table .metric-value{width:12%;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}.metric-table .metric-chart{width:68%;padding-left:12px}.sparkline{display:block;width:100%;height:48px;min-width:0}@media(max-width:600px){.metric-table .metric-label{width:28%}.metric-table .metric-value{width:22%}.metric-table .metric-chart{width:50%}}.network-legend{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:10px;color:#94a3b8}.network-legend span{white-space:nowrap}.network-legend i{display:inline-block;width:16px;height:2px;margin-right:4px;vertical-align:middle}#network_diagram{display:flex;justify-content:center}#network_diagram svg{max-height:calc(100vh - 440px)}@media(max-width:650px){#network_diagram svg{max-height:none}}.cooldown-gauge{height:8px;background:#0f172a;border:1px solid #475569;border-radius:4px;overflow:hidden;margin:5px 0 8px}.cooldown-fill{height:100%;width:0;background:#fbbf24;transition:width .25s}.network-card-head{display:flex;justify-content:flex-start;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}.network-card-head h3{margin:0}.network-view-controls{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;border:1px solid #64748b;border-radius:6px;padding:4px 6px}.network-view-side{font-size:12px;font-weight:600;color:#94a3b8;white-space:nowrap}.network-view-side.active{color:#f8fafc}.network-toggle{position:relative;box-sizing:border-box;flex:0 0 64px;width:64px;height:30px;padding:0;border:2px solid #f8fafc;border-radius:999px;background:linear-gradient(90deg,#22c55e 0 50%,#dc2626 50% 100%);box-shadow:0 0 0 2px #0f172a,0 2px 6px #0008;cursor:pointer}.network-toggle[aria-pressed="true"]{background:linear-gradient(90deg,#dc2626 0 50%,#22c55e 50% 100%)}.network-toggle-thumb{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#f8fafc;box-shadow:0 1px 3px #0008;transition:left .18s ease}.network-toggle[aria-pressed="true"] .network-toggle-thumb{left:37px}
 </style></head><body>
 <div class="top"><h1>⚡ Délestage dynamique — Bonvillars <span id="mode" class="badge mode-badge err">INDISPONIBLE</span></h1></div>
 <div class="tabs">
@@ -154,14 +155,14 @@ body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;
 <!-- HISTORY_TAB -->
 </div>
 <section id="overview" class="panel active"><div class="grid overview-grid">
-<div class="card gauge-card"><h3>Introduction générale</h3><p class="note gauge-legend">Cible logicielle <strong>48 A</strong> · limite physique <strong>50 A</strong><br>Échelle 0–63 A · graduations 10 A</p><div id="intro_gauges" class="gauges"></div><p class="note intro-note">Négatif = injection réseau</p></div>
-<div class="card gauge-card"><h3>Appartement A</h3><p class="note gauge-legend">Cible <strong>25 A</strong> · limite <strong>32 A</strong><br>Échelle 0–35 A · graduations 5 A</p><div id="appt_a_gauges" class="gauges"></div><p class="note phase-note">Borne A en monophasé ==&gt; <strong>L2</strong></p></div>
-<div class="card gauge-card"><h3>Appartement B</h3><p class="note gauge-legend">Cible <strong>25 A</strong> · limite <strong>32 A</strong><br>Échelle 0–35 A · graduations 5 A</p><div id="appt_b_gauges" class="gauges"></div><p class="note phase-note">Borne B en monophasé ==&gt; <strong>L3</strong><br>Keba en monophasé ==&gt; <strong>L1</strong></p></div>
+<div class="card gauge-card"><h3>Introduction générale</h3><p class="note gauge-legend">Consigne 48A - Fusibles 50A/ph</p><div id="intro_gauges" class="gauges"></div><p class="note intro-note">Négatif = injection réseau</p></div>
+<div class="card gauge-card"><h3>Appartement A</h3><p class="note gauge-legend">Consigne 25A - Disjoncteur 32A</p><div id="appt_a_gauges" class="gauges"></div><p class="note phase-note">Borne A en monophasé ==&gt; <strong>L2</strong></p></div>
+<div class="card gauge-card"><h3>Appartement B</h3><p class="note gauge-legend">Consigne 25A - Disjoncteur 32A</p><div id="appt_b_gauges" class="gauges"></div><p class="note phase-note">Borne B en monophasé ==&gt; <strong>L3</strong><br>Keba en monophasé ==&gt; <strong>L1</strong></p></div>
 <div class="card" id="control_card"><h3>Contrôle</h3><p id="control_unavailable" class="note">Contrôleur inactif : aucune décision à afficher.</p><div id="control_details" style="display:none"><p id="reason" class="note"></p><p id="ramp" class="note"></p><p id="cycle" class="note"></p></div></div>
 </div><div class="grid secondary-grid"><div id="wallbox_photos" class="wallbox-pair"></div>
 <div class="card logs-card"><h3>Journaux et traces</h3><div class="actions"><button onclick="chargerLogs()">Actualiser les journaux</button><button onclick="copierLogs()">Copier les journaux</button><button onclick="chargerTrace()">Aperçu CSV — 60 dernières lignes</button><a class="btn" href="/api/trace.csv" download="trace_bonvillars.csv">Télécharger la trace complète CSV</a></div><div id="logs_output" class="logs">En attente...</div><pre id="trace" class="logs" style="display:none"></pre></div></div>
 </section>
-<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Température, charge et stockage du NanoPi</h3><table class="metric-table"><colgroup><col style="width:22%"><col style="width:18%"><col style="width:60%"></colgroup><tbody id="r2s_metrics"><tr><td colspan="3" class="note">Lecture...</td></tr></tbody></table></div><div class="card" style="margin-bottom:12px"><div class="network-card-head"><h3>Représentation du réseau</h3><div class="network-view-controls" aria-label="Vue du schéma"><span id="network_real_label" class="network-view-side active">état réel</span><button id="network_view_toggle" class="network-toggle" type="button" onclick="toggleNetworkView()" aria-pressed="false" aria-label="affichage état réel"><span class="network-toggle-thumb" aria-hidden="true"></span></button><span id="network_simulated_label" class="network-view-side">état simulé</span></div></div><div id="network_diagram" style="width:100%;background:#0f172a;border:1px solid #334155;border-radius:8px;overflow:hidden"></div><div class="network-legend" aria-label="Légende des liaisons Ethernet"><span><i style="background:#4ade80"></i>Sain</span><span><i style="background:#fbbf24"></i>Dégradé</span><span><i style="background:#f87171"></i>Hors ligne</span></div></div><div class="grid" id="health_grid"></div></section>
+<section id="health" class="panel"><div class="card" style="margin-bottom:12px"><h3>Température, charge et stockage du NanoPi</h3><table class="metric-table"><colgroup><col style="width:20%"><col style="width:12%"><col style="width:68%"></colgroup><tbody id="r2s_metrics"><tr><td colspan="3" class="note">Lecture...</td></tr></tbody></table></div><div class="card" style="margin-bottom:12px"><div class="network-card-head"><h3>Représentation du réseau</h3><div class="network-view-controls" aria-label="Vue du schéma"><span id="network_real_label" class="network-view-side active">Etat réel</span><button id="network_view_toggle" class="network-toggle" type="button" onclick="toggleNetworkView()" aria-pressed="false" aria-label="affichage état réel"><span class="network-toggle-thumb" aria-hidden="true"></span></button><span id="network_simulated_label" class="network-view-side">Etat simulé</span></div></div><div id="network_diagram" style="width:100%;background:#0f172a;border:1px solid #334155;border-radius:8px;overflow:hidden"></div><div class="network-legend" aria-label="Légende des liaisons Ethernet"><span><i style="background:#4ade80"></i>Sain</span><span><i style="background:#fbbf24"></i>Dégradé</span><span><i style="background:#f87171"></i>Hors ligne</span></div></div><div class="grid" id="health_grid"></div></section>
 <section id="tags" class="panel"><div class="grid tags-grid"><div class="card"><h3>Enregistrer un tag</h3><label>Serial NFC (hexadécimal)</label><input id="tag_serial" name="nfc_serial" type="text" placeholder="ex. 000000000000b1269277" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" required oninput="updateTagSaveState()"><p id="tag_scan_note" class="note">Un scan récent préremplit le serial ; vous pouvez ensuite choisir son libellé.</p><label>Libellé facultatif</label><input id="tag_label" name="nfc_label" type="text" placeholder="Voiture / utilisateur" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"><label>Mot de passe du compte delestage</label><input id="tag_password" type="password" autocomplete="current-password" required oninput="updateTagSaveState()"><div class="actions"><button id="tag_save" onclick="ajouterTag()" disabled>Enregistrer</button></div><p class="note">Le mot de passe est vérifié sur le NanoPi et n'est jamais enregistré. Tout tag enregistré peut activer l'autoconsommation sur la borne sur laquelle il est scanné.</p><h3>Tags enregistrés</h3><div id="tags_manage">Chargement...</div></div>
 <div class="card"><h3>Historique des scans NFC</h3><div class="history-controls"><div><label for="tag_history_filter">Filtrer par tag ou libellé</label><input id="tag_history_filter" placeholder="Tag ou libellé" autocomplete="off" data-bwignore="true" data-form-type="other" oninput="renderTagsHistory()"></div><div><label for="tag_history_date">Filtrer par date</label><input id="tag_history_date" type="date" onchange="renderTagsHistory()"></div><div><label for="tag_history_sort">Trier par</label><select id="tag_history_sort" onchange="renderTagsHistory()"><option value="date_desc">Date — récent d'abord</option><option value="date_asc">Date — ancien d'abord</option><option value="serial_asc">Tag — A à Z</option><option value="label_asc">Libellé — A à Z</option></select></div></div><div id="tags_history">Chargement...</div></div></div></section>
 <section id="simulation" class="panel"><div class="grid">
@@ -184,7 +185,7 @@ const GOE_RING_CENTER_X = 399.3186570662448;
 const GOE_RING_CENTER_Y = 868.5275352648889;
 const GOE_RING_RADIUS = 272.443792665552;
 function goeLedStyle(index){const angle=(index*(360/GOE_LED_COUNT)-90)*Math.PI/180;const x=(GOE_RING_CENTER_X+GOE_RING_RADIUS*Math.cos(angle))/GOE_IMAGE_WIDTH*100;const y=(GOE_RING_CENTER_Y+GOE_RING_RADIUS*Math.sin(angle))/GOE_IMAGE_HEIGHT*100;return `left:${x.toFixed(4)}%;top:${y.toFixed(4)}%;`;}
-function goePhotoCard(w){const name=esc(w.name);const leds=Array.from({length:GOE_LED_COUNT},(_,index)=>`<span class="goe-led" style="${goeLedStyle(index)}"></span>`).join('');return `<div class="card goe-photo-card" data-photo-card="${name}"><div class="goe-info"><h3>Borne ${name}</h3><div class="note photo-details"><span class="badge" data-photo-status>Statut : --</span><br><span data-photo-mode>Mode : --</span><br><span data-photo-automate>Mode automate : --</span><br><span data-photo-health>Santé : --</span></div><table class="wallbox-table"><tbody><tr><td class="wallbox-table-empty"></td><td colspan="3" class="wallbox-table-heading">Courants</td></tr><tr><td class="wallbox-table-empty"></td><td>L1</td><td>L2</td><td>L3</td></tr><tr><td>Limite automate</td><td data-table-limit="0">--</td><td data-table-limit="1">--</td><td data-table-limit="2">--</td></tr><tr><td>Mesuré</td><td data-table-measured="0">--</td><td data-table-measured="1">--</td><td data-table-measured="2">--</td></tr><tr><td>Demande VE</td><td data-table-requested="0">--</td><td data-table-requested="1">--</td><td data-table-requested="2">--</td></tr></tbody></table><div class="note photo-details"><span data-photo-api>API : --</span><br><span data-photo-cooldown>Cooldown triphasé : --</span></div><div class="cooldown-gauge" aria-label="Cooldown triphasé"><div class="cooldown-fill" data-photo-cooldown-fill></div></div><p class="note photo-legend">Limite automate = consigne · Mesuré = courant réel · Demande VE = demande véhicule</p></div><div class="goe-photo"><img src="/api/goe-core.png" alt="Go-e Core ${name}">${leds}<div class="goe-power" data-photo-power-value>0.0</div></div></div>`;}
+function goePhotoCard(w){const name=esc(w.name);const leds=Array.from({length:GOE_LED_COUNT},(_,index)=>`<span class="goe-led" style="${goeLedStyle(index)}"></span>`).join('');return `<div class="card goe-photo-card" data-photo-card="${name}"><div class="goe-info"><h3>Borne ${name}</h3><div class="note photo-details"><span class="badge" data-photo-status>Statut : --</span><br><span data-photo-mode>Mode : --</span><br><span data-photo-automate>Mode automate : <span class="photo-automode" data-photo-automode="NORMAL">Normal</span> / <span class="photo-automode" data-photo-automode="AUTOCONSOMMATION">Autoconso.</span></span><br><span data-photo-health>Santé : --</span></div><table class="wallbox-table"><tbody><tr><td class="wallbox-table-empty"></td><td colspan="3" class="wallbox-table-heading">Courants</td></tr><tr><td class="wallbox-table-empty"></td><td>L1</td><td>L2</td><td>L3</td></tr><tr><td>Limite automate</td><td data-table-limit="0">--</td><td data-table-limit="1">--</td><td data-table-limit="2">--</td></tr><tr><td>Mesuré</td><td data-table-measured="0">--</td><td data-table-measured="1">--</td><td data-table-measured="2">--</td></tr><tr><td>Demande VE</td><td data-table-requested="0">--</td><td data-table-requested="1">--</td><td data-table-requested="2">--</td></tr></tbody></table><div class="note photo-details"><span data-photo-api>API : --</span><br><span data-photo-cooldown>Cooldown triphasé : --</span></div><div class="cooldown-gauge" data-photo-cooldown-gauge aria-label="Cooldown triphasé"><div class="cooldown-fill" data-photo-cooldown-fill></div></div></div><div class="goe-photo"><img src="/api/goe-core.png" alt="Go-e Core ${name}">${leds}<div class="goe-power" data-photo-power-value>0.0</div></div></div>`;}
 function wallboxOff(w){if(!w.setpoint)return true;const actual=w.actual?(w.actual['337']!==undefined?w.actual['337']:w.actual[337]):undefined;return actual===undefined?Boolean(w.setpoint.off):Number(actual)===1;}
 function wallboxConnected(w){return w.car_present===true||(Number(w.car_state)>=2&&Number(w.car_state)<=4);}
 function wallboxStatus(w){
@@ -231,14 +232,19 @@ function goeLedColors(w,now){
 }
 function renderCooldown(card,w){
  const total=Number(w.phase_cooldown_total)||180;
- const raw=Number(w.phase_cooldown_remaining);
- const remaining=Number.isFinite(raw)?Math.max(0,Math.min(total,raw)):null;
+ const raw=w.phase_cooldown_remaining;
+ const numeric=raw===null||raw===undefined||raw===''?null:Number(raw);
+ const remaining=numeric!==null&&Number.isFinite(numeric)?Math.max(0,Math.min(total,numeric)):null;
  const label=card.querySelector('[data-photo-cooldown]');
  const fill=card.querySelector('[data-photo-cooldown-fill]');
+ const gauge=card.querySelector('[data-photo-cooldown-gauge]');
  if(!label||!fill)return;
- if(remaining===null){label.textContent='Cooldown triphasé : --';fill.style.width='0%';return;}
- if(remaining<=0){label.textContent='Triphasé disponible';fill.style.width='0%';return;}
- label.textContent=`Cooldown triphasé : ${remaining.toFixed(0)} s / ${total.toFixed(0)} s`;
+ const active=remaining!==null&&remaining>0;
+ if(gauge)gauge.style.display=active?'block':'none';
+ label.style.display=active?'inline':'none';
+ if(!active){label.textContent='';fill.style.width='0%';return;}
+ const minutes=Math.max(1,Math.ceil(remaining/60));
+ label.textContent=`Attente ${minutes} min avant remontée triphasé`;
  fill.style.width=`${remaining/total*100}%`;
 }
 function wallboxPhaseValues(w,requested){
@@ -292,7 +298,8 @@ function renderWallboxPhotos(d){
   const powerText=power===null?'--.-':power.toFixed(1);
   card.querySelector('[data-photo-power-value]').textContent=powerText;
   card.querySelector('[data-photo-mode]').textContent=`Mode : ${mode}`;
-  card.querySelector('[data-photo-automate]').textContent=`Mode automate : ${w.mode||'--'}`;
+  const automateMode=String(w.mode||'').toUpperCase();
+  card.querySelectorAll('[data-photo-automode]').forEach(element=>element.classList.toggle('active',element.dataset.photoAutomode===automateMode));
   card.querySelector('[data-photo-health]').textContent=`Santé : ${w.health&&w.health.state?healthLabel(w.health.state):'INDISPONIBLE'}`;
   renderWallboxTable(card,w);
   const api=w.api||{};
@@ -387,7 +394,7 @@ function renderNetworkSelection(){
  const candidates=networkCandidates(latestData);
  const selected=simulated?candidates.simulated:candidates.real;
  if(selected){renderNetworkDiagram(selected);return;}
- container.innerHTML=`<p class="note" style="padding:16px">${simulated?'État simulé indisponible : lancez une session de simulation.':'État réel indisponible : mesures réelles en attente.'}</p>`;
+ container.innerHTML=`<p class="note" style="padding:16px">${simulated?'Etat simulé indisponible : lancez une session de simulation.':'Etat réel indisponible : mesures réelles en attente.'}</p>`;
 }
 function toggleNetworkView(){
  networkView=networkView==='real'?'simulated':'real';
@@ -404,9 +411,9 @@ function renderHealth(d){
  const items=[{name:'Onduleur SolarEdge',state:source.health_se||'INDISPONIBLE',health:source.health_se_detail},{name:'Go-E Controller',state:source.health_ctrl||'INDISPONIBLE',health:source.health_ctrl_detail},...['A','B'].map(name=>{const wall=walls.find(w=>w.name===name);return wall?{name:`Borne Go-E Appt ${name}`,state:wall.health?wall.health.state:'INDISPONIBLE',health:wall.health||null,car:wall.car_state,valid:wall.current_valid,mode:wall.mode,setpoint:wall.setpoint,tag:wall.last_scan_serial||wall.last_tag,tag_date:wall.last_scan_at||wall.last_tag_scan}:{name:`Borne Go-E Appt ${name}`,state:'INDISPONIBLE'};})];
  document.getElementById('health_grid').innerHTML=items.map(x=>{
   const unverified=x.state==='NOT_VERIFIED';
-  const health=waiting?'<p class="note">État réel en attente de la première lecture périodique.</p>':unverified?'<p class="note">État réel non vérifié.</p>':x.health?`<p class="note">Erreurs lecture : ${x.health.errors} · erreurs écriture : ${x.health.write_errors}<br>Dernière erreur : ${esc(x.health.last_error||'aucune')}<br>Dernière erreur écriture : ${esc(x.health.last_write_error||'aucune')}</p>`:'<p class="note">État de connexion indisponible.</p>';
+  const health=waiting?'<p class="note">Etat réel en attente de la première lecture périodique.</p>':unverified?'<p class="note">Etat réel non vérifié.</p>':x.health?`<p class="note">Erreurs lecture : ${x.health.errors} · erreurs écriture : ${x.health.write_errors}<br>Dernière erreur : ${esc(x.health.last_error||'aucune')}<br>Dernière erreur écriture : ${esc(x.health.last_write_error||'aucune')}</p>`:'<p class="note">État de connexion indisponible.</p>';
   const wall=!simulation&&x.setpoint?`<p class="note">Voiture : ${x.car} · mesure courante : ${x.valid?'valide':'indisponible'}<br>Mode : ${esc(x.mode)} · consigne : ${x.setpoint.phases}P/${x.setpoint.amp}A<br>Dernier scan NFC : ${esc(x.tag||'aucun')} ${x.tag_date?fmtDate(x.tag_date):''}</p>`:'';
-  const sourceNote=simulation&&real?'<p class="note">État réel — lectures périodiques.</p>':'';
+  const sourceNote=simulation&&real?'<p class="note">Etat réel — lectures périodiques.</p>':'';
   return `<div class="card"><h3>${esc(x.name)}</h3>${sourceNote}<p>${badge(healthLabel(x.state),x.state)}</p>${health}${wall}</div>`;
  }).join('');
 }
@@ -468,12 +475,17 @@ function _drawSparkline(canvasId,data,color,unit,options){
  const canvas=document.getElementById(canvasId);
  if(!canvas)return;
  options=options||{};
- const displayWidth=Math.max(160,Math.round(canvas.clientWidth||canvas.width));
- const displayHeight=Math.max(36,Math.round(canvas.clientHeight||canvas.height));
- canvas.width=displayWidth;
- canvas.height=displayHeight;
+ const previousWidth=canvas.dataset?Number(canvas.dataset.cssWidth)||canvas.width:canvas.width;
+ const previousHeight=canvas.dataset?Number(canvas.dataset.cssHeight)||canvas.height:canvas.height;
+ const displayWidth=Math.max(160,Math.round(canvas.clientWidth||previousWidth||600));
+ const displayHeight=Math.max(36,Math.round(canvas.clientHeight||previousHeight||48));
+ const dpr=Math.max(1,Number(globalThis.devicePixelRatio)||1);
+ canvas.width=Math.round(displayWidth*dpr);
+ canvas.height=Math.round(displayHeight*dpr);
+ if(canvas.dataset){canvas.dataset.cssWidth=displayWidth;canvas.dataset.cssHeight=displayHeight;}
  const ctx=canvas.getContext('2d');
- const w=canvas.width,h=canvas.height;
+ if(ctx.setTransform)ctx.setTransform(dpr,0,0,dpr,0,0);
+ const w=displayWidth,h=displayHeight;
  ctx.clearRect(0,0,w,h);
  const bounds=_scaleBounds(data,unit);
  if(!bounds)return;
@@ -484,14 +496,14 @@ function _drawSparkline(canvasId,data,color,unit,options){
  const cutoff=now-5*60*1000;
  const timeTicks=options.timeTicks||_sparkTimeTicks(now);
  const showTimeAxis=options.showTimeAxis===true;
- const axisWidth=44;
- const right=Math.max(56,Math.min(76,w*0.24));
+ const axisWidth=48;
+ const right=Math.max(68,Math.min(92,w*0.26));
  const top=3;
  const bottom=14;
  const chartWidth=Math.max(20,w-axisWidth-right);
  const chartHeight=h-top-bottom;
  const y=value=>top+(maximum-value)/(maximum-minimum)*chartHeight;
- ctx.font='9px monospace';
+ ctx.font='10px monospace';
  ctx.textAlign='left';
  ctx.textBaseline='middle';
  const tickCount=Math.round((maximum-minimum)/step);
@@ -553,19 +565,19 @@ function _drawSparkline(canvasId,data,color,unit,options){
   ctx.arc(latest.x,latest.py,2.4,0,Math.PI*2);
   ctx.fill();
   const text=_sparkValueText(latest.value,unit);
-  ctx.font='bold 8px monospace';
+  ctx.font='bold 10px monospace';
   const textWidth=ctx.measureText(text).width;
   const labelX=Math.min(latest.x+6,w-textWidth-3);
-  const labelY=Math.max(top+6,Math.min(h-bottom-6,latest.py));
+  const labelY=Math.max(top+9,Math.min(h-bottom-9,latest.py));
   ctx.fillStyle='rgba(15,23,42,.88)';
-  ctx.fillRect(labelX-2,labelY-7,textWidth+4,14);
+  ctx.fillRect(labelX-3,labelY-9,textWidth+6,18);
   ctx.fillStyle='#f8fafc';
   ctx.textAlign='left';
   ctx.textBaseline='middle';
   ctx.fillText(text,labelX,labelY);
  }
  if(showTimeAxis){
-  ctx.font='8px monospace';
+  ctx.font='9px monospace';
   ctx.fillStyle='#94a3b8';
   ctx.textBaseline='alphabetic';
   const lastIndex=timeTicks.length-1;
@@ -596,7 +608,10 @@ function metricRow(label,value,color,sparkId,labelClass,rowClass){
  const rowClassAttr=rowClass?` class="${rowClass}"`:'';
  return `<tr${rowClassAttr}><td class="metric-label${labelClass?' '+labelClass:''}">${esc(label)}</td><td class="metric-value"${style}>${esc(value)}</td><td class="metric-chart">${spark}</td></tr>`;
 }
-function resourceRow(id){return `<tr class="resource-row"><td colspan="3"><div id="${id}" class="resource-gauge"></div></td></tr>`;}
+function resourceRow(id,label,value,color){
+ const style=color?' style="color:'+color+'"':'';
+ return `<tr class="resource-metric-row"><td class="metric-label resource-metric-label">${esc(label)}</td><td class="metric-value"${style}>${esc(value)}</td><td class="metric-chart"><div id="${esc(id)}" class="resource-gauge"></div></td></tr>`;
+}
 function cpuColor(value){const number=Number(value);if(!Number.isFinite(number))return '';return number>=80?'#f87171':number>=50?'#fbbf24':'#4ade80';}
 async function majSysTemp(){
  const table=document.getElementById('r2s_metrics');
@@ -620,12 +635,10 @@ async function majSysTemp(){
   rows.push(metricRow('%SoC',valid?formatPercent(percent):'mesure en cours...',valid?cpuColor(percent):'','spark_cpu'));
   const ramPercent=d.ram&&d.ram.percent!==null&&d.ram.percent!==undefined?Number(d.ram.percent):null;
   const ramValid=ramPercent!==null&&Number.isFinite(ramPercent);
-  rows.push(metricRow('% RAM utilisée',ramValid?formatPercent(ramPercent):'—',ramValid?cpuColor(ramPercent):'',null,'resource-metric-label','resource-metric-row'));
-  rows.push(resourceRow('r2s_ram'));
+  rows.push(resourceRow('r2s_ram','% RAM utilisée',ramValid?formatPercent(ramPercent):'—',ramValid?cpuColor(ramPercent):''));
   const emmcPercent=d.emmc&&d.emmc.percent!==null&&d.emmc.percent!==undefined?Number(d.emmc.percent):null;
   const emmcValid=emmcPercent!==null&&Number.isFinite(emmcPercent);
-  rows.push(metricRow('% eMMC utilisé',emmcValid?formatPercent(emmcPercent):'—',emmcValid?cpuColor(emmcPercent):'',null,'resource-metric-label','resource-metric-row'));
-  rows.push(resourceRow('r2s_emmc'));
+  rows.push(resourceRow('r2s_emmc','% eMMC utilisé',emmcValid?formatPercent(emmcPercent):'—',emmcValid?cpuColor(emmcPercent):''));
   table.innerHTML=rows.length?rows.join(''):'<tr><td colspan="3" class="note">Aucune sonde exposée</td></tr>';
   setTimeout(_redrawSysSparklines,0);
   renderResourceGauge('r2s_ram',d.ram,'RAM — occupée');
@@ -687,6 +700,11 @@ function renderNetworkDiagram(d){
   const actual=w.actual&&(w.actual['332']!==undefined?w.actual['332']:w.actual[332]);
   return actual!==undefined?Number(actual):Number(w.setpoint.phases);
  };
+ const carVisual=w=>{
+  const declaredPhases=Number(w&&w.requested_phase);
+  if(declaredPhases===1)return {src:'/api/images/tucson',width:1440,height:810,crop:[93,188,1358,650]};
+  return {src:'/api/images/tesla_model3',width:805,height:266,crop:[3,6,799,266]};
+ };
  const carA=connected(wallA);
  const carB=connected(wallB);
  const compact=container.clientWidth<650;
@@ -739,7 +757,7 @@ function renderNetworkDiagram(d){
    {name:'B',wall:wallB,x:1000,y:130,w:100,h:120,car:carB,charge:charging(wallB),phaseCount:phases(wallB),carX:1120,carY:140,carW:160,carH:100,carLayout:'horizontal'}
   ]
 };
-layout.wallboxes.forEach(item=>{item.offline=wallboxOffline(item.wall);});
+layout.wallboxes.forEach(item=>{item.offline=wallboxOffline(item.wall);item.carVisual=carVisual(item.wall);});
 const nanoItem=layout.images.find(item=>item.src==='/api/images/nanopi_r2s');
 const portY=nanoItem.y+nanoItem.h*(compact?0.90:0.88);
 const nanoExitY=compact?nanoItem.y+nanoItem.h+8:nanoItem.y+nanoItem.h+35;
@@ -809,7 +827,7 @@ const wallboxSvg=item=>{
   const powerSvg=powerText?`<text class="wallbox-power" x="${photoX+photoWidth*0.74}" y="${cy}" text-anchor="end" dominant-baseline="central" fill="#ffffff" font-size="${compact?10:12}" font-weight="700" font-family="monospace">${powerText}</text>`:'';
   return `<g><image href="/api/goe-core.png" x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" preserveAspectRatio="xMidYMid meet"/><text x="${cx}" y="${letterY}" text-anchor="middle" fill="#f8fafc" font-size="${compact?16:18}" font-weight="700" font-family="system-ui,sans-serif">${esc(item.name)}</text>${leds}${question}${powerSvg}</g>`;
  };
- const carSvg=item=>`<image href="/api/images/tesla_model3" x="${item.carX}" y="${item.carY}" width="${item.carW}" height="${item.carH}" preserveAspectRatio="xMidYMid meet"/>`;
+ const carSvg=item=>`<image href="${item.carVisual?item.carVisual.src:'/api/images/tesla_model3'}" x="${item.carX}" y="${item.carY}" width="${item.carW}" height="${item.carH}" preserveAspectRatio="xMidYMid meet"/>`;
  const carLines=item=>{
   const count=item.charge?item.phaseCount:0;
   let result='';
@@ -827,9 +845,10 @@ const wallboxSvg=item=>{
     h:(crop[3]-crop[1])*box.scale
    });
    const wallboxPhoto=containedBox(item.x,item.y,item.w,item.h,800,1280);
-   const carPhoto=containedBox(item.carX,item.carY,item.carW,item.carH,920,517);
+   const visual=item.carVisual||carVisual(item.wall);
+   const carPhoto=containedBox(item.carX,item.carY,item.carW,item.carH,visual.width,visual.height);
    const wallboxVisible=visibleBox(wallboxPhoto,[0,0,800,1280]);
-   const carVisible=visibleBox(carPhoto,[63,115,858,373]);
+   const carVisible=visibleBox(carPhoto,visual.crop);
    const startX=wallboxVisible.x+wallboxVisible.w;
    const endX=carVisible.x;
    const startY=wallboxVisible.y+wallboxVisible.h/2;

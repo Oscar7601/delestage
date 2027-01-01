@@ -26,7 +26,8 @@ $files = @(
     "solaredge_se10k.webp",
     "switch_delta.png",
     "switch_tenda.png",
-    "tesla_model3.png"
+    "tesla_model3.png",
+    "tucson.webp"
 )
 
 function Invoke-Checked {

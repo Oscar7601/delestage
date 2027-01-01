@@ -159,8 +159,8 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("spark_ram", text)
         self.assertNotIn("spark_emmc", text)
         self.assertIn("resourceRow", text)
-        self.assertIn("resourceRow('r2s_ram')", text)
-        self.assertIn("resourceRow('r2s_emmc')", text)
+        self.assertIn("resourceRow('r2s_ram','% RAM utilisée'", text)
+        self.assertIn("resourceRow('r2s_emmc','% eMMC utilisé'", text)
         self.assertIn("% RAM utilisée", text)
         self.assertIn("% eMMC utilisé", text)
         self.assertIn("resource-metric-label", text)
@@ -405,8 +405,8 @@ class DashboardTests(unittest.TestCase):
             'id="network_simulated_label"',
             'class="network-toggle"',
             "network-toggle-thumb",
-            ">état réel</span>",
-            ">état simulé</span>",
+            ">Etat réel</span>",
+            ">Etat simulé</span>",
             "justify-content:flex-start",
             "linear-gradient(90deg,#22c55e",
             "#dc2626",
@@ -416,13 +416,15 @@ class DashboardTests(unittest.TestCase):
             "network_real",
             "network_simulated",
             "renderNetworkSelection",
-            "État réel — lectures périodiques.",
-            "État réel en attente de la première lecture périodique.",
+            "Etat réel — lectures périodiques.",
+            "Etat réel en attente de la première lecture périodique.",
             "wallbox-offline",
             "wallboxOffline",
             "states.filter(state=>state!=='NOT_VERIFIED')",
             "visibleBox",
-            "[63,115,858,373]",
+            "[3,6,799,266]",
+            "[93,188,1358,650]",
+            "/api/images/tucson",
             "const lineY=(startY+endY)/2",
             "dominant-baseline=\"central\"",
             "dy=\"-0.10em\"",
@@ -430,6 +432,32 @@ class DashboardTests(unittest.TestCase):
         ):
             self.assertIn(fragment, text)
         self.assertNotIn("realOffline", text)
+
+    def test_dashboard_ui_refinements(self):
+        status, _, body = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        text = body.decode("utf-8")
+        for fragment in (
+            "devicePixelRatio",
+            "bold 10px monospace",
+            "text-align:right;font-variant-numeric:tabular-nums",
+            "border:1px solid #64748b",
+            "data-photo-automode=\"NORMAL\"",
+            "data-photo-automode=\"AUTOCONSOMMATION\"",
+            ".photo-automode.active",
+            "data-photo-cooldown-gauge",
+            "avant remontée triphasé",
+            "Consigne 48A - Fusibles 50A/ph",
+            "Consigne 25A - Disjoncteur 32A",
+            "/api/images/tucson",
+        ):
+            self.assertIn(fragment, text)
+        self.assertNotIn("Limite automate = consigne", text)
+        self.assertNotIn("Triphasé disponible", text)
+        status, _, _ = self.request("GET", "/api/images/tucson")
+        self.assertEqual(status, 200)
+        with open(os.path.join(os.path.dirname(__file__), "Deploy-Delestage.ps1"), encoding="utf-8") as handle:
+            self.assertIn('"tucson.webp"', handle.read())
 
 
 if __name__ == "__main__":
